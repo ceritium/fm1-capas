@@ -1,0 +1,139 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Capas's release, on a tag vX.Y.Z (./release.sh makes it): a draft with the CHANGELOG's notes, the firmware built,
+# tested and attested by the shared FM-1 builder (as FoMni-1's), checked, published, and the site deployed to GitHub
+# Pages. Run by hand (workflow_dispatch), it only builds and tests.
+name: release
+
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: A draft with the CHANGELOG's notes, never over a public release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          [[ "$version" =~ ^[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,2}$ ]] || { echo "not a version: $version"; exit 1; }
+          awk -v h="## [$version]" 'index($0, h) == 1 { on = 1; next } on && /^## \[/ { exit } on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has no section for $version"; exit 1; }
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
+            [[ "$draft" == true ]] || { echo 'Refusing to rebuild a public release'; exit 1; }
+            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Capas $version" --notes-file notes.md
+          fi
+
+  firmware:
+    needs: prepare
+    uses: zvenson/fm1-build/.github/workflows/build.yml@v1
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    with:
+      sdk: true
+      tests-block: true
+      build: |
+        set -euo pipefail
+        # the fonts' OpenType features (tools/gen_font.py): Pillow's raqm, which loads the system's FriBiDi
+        sudo apt-get install -y -qq libfribidi0
+        python3 -c "from PIL import features; assert features.check('raqm'), 'Pillow without raqm'"
+        mkdir -p build/release-assets
+        if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+          version=${GITHUB_REF_NAME#v}
+          ./build.sh --release "$version"
+          cp "build/omni-$version.fwsc" build/release-assets/
+          cp "build/omni-$version.fwsc" build/omni.fwsc   # (the tests check the update path against it)
+        else
+          ./build.sh
+          cp build/omni.fwsc build/release-assets/
+        fi
+      test: sh tests/run_tests.sh
+      packages: build/release-assets/*.fwsc
+
+  publish:
+    needs: firmware
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      attestations: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: packages
+          path: dist
+      - name: Check the checksums and the build's provenance, then publish the draft
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS
+          for p in build/release-assets/*.fwsc; do
+            gh attestation verify "$p" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow zvenson/fm1-build/.github/workflows/build.yml \
+              --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA"
+          done
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+
+  site:
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Pillow, with raqm (the font)
+        run: |
+          sudo apt-get install -y -qq libfribidi0
+          python3 -m pip install Pillow
+      - uses: mymindstorm/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984   # v16
+        with:
+          version: 7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: packages
+          path: dist
+      - name: The site, with the released package and the emulator
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          OM_VERSION="$version" sh web/emu/build.sh
+          python3 tools/make_pages.py "dist/build/release-assets/omni-$version.fwsc" "$version" build/pages
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d   # v6.0.0
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9   # v5.0.0
+        with:
+          path: build/pages
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346   # v5.0.1

@@ -1,4 +1,4 @@
-# Building Jambox
+# Building Capas
 
 The build makes three files in `build/`:
 
@@ -83,8 +83,15 @@ mode. If the FM-1 no longer starts but reaches the chip's update mode (4C4A:8057
 
 ## Publishing a release
 
-1. `./build.sh --release X.Y` (the identity, FM-1_8XXYYZZ, is what the installer checks).
-2. `tools/publish_pages.sh X.Y`: builds the site (landing page, browser emulator, web installer,
-   firmware) with `tools/make_pages.py` and pushes it to the `gh-pages` branch, which GitHub Pages
-   serves at <https://raydnoper.github.io/fm1-jambox/>.
-3. `gh release create vX.Y build/omni-X.Y.fwsc` for the command-line download.
+1. Note the changes under *Unreleased* in [CHANGELOG.md](CHANGELOG.md) as you go.
+2. `./release.sh X.Y.Z` (on an up-to-date `main`, clean): runs the tests, turns *Unreleased* into `X.Y.Z`,
+   commits, tags `vX.Y.Z` and pushes both (`--no-push` stops before).
+3. The tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml): a draft release with the
+   changelog's notes; the firmware built, tested and attested by the shared FM-1 builder
+   ([zvenson/fm1-build](https://github.com/zvenson/fm1-build)); the package checked and the release published;
+   then the site (`tools/make_pages.py`: landing page, browser emulator, web installer, switcher, firmware)
+   deployed to GitHub Pages, <https://ceritium.github.io/fm1-capas/>.
+
+The version is X.Y.Z, each number at most 99: the FM-1's identity is FM-1_8XXYYZZ, which the installer checks.
+Check a package with `gh attestation verify omni-X.Y.Z.fwsc --repo ceritium/fm1-capas
+--signer-workflow zvenson/fm1-build/.github/workflows/build.yml`.

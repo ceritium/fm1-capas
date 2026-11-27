@@ -62,6 +62,9 @@ tests/run_tests.sh                  # the instrument, the platform pieces, the a
 ./build.sh --release X.Y            # build/omni-X.Y.fwsc
 ```
 
+Releases come from a tag: `./release.sh X.Y.Z`, then GitHub builds, publishes and deploys the site (see
+[BUILDING.md](BUILDING.md) and [CHANGELOG.md](CHANGELOG.md)).
+
 `build/host/omni_host SCRIPT OUTDIR` runs the whole app on a computer from a script, with audio and screenshots
 coming out; Capas's are `tests/scenarios/loop_*.omni`. `web/emu/build.sh` builds the same code for the browser.
 
