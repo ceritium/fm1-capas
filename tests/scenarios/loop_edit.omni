@@ -1,0 +1,54 @@
+# Capas, editing step by step: SEQ, a cursor moved with OCT, the keys put and take away at it
+wait 200
+tap SEQ
+expect lpedit 1
+expect lpcur 0
+key b0 down
+key b0 up
+expect lp0 1
+tap OCT+
+tap OCT+
+expect lpcur 2
+key b1 down
+key b1 up
+expect lp2 16
+key b1 down
+key b1 up
+expect lp2 0
+tap OCT-
+tap OCT-
+tap OCT-
+expect lpcur 31
+spin ALGO 5
+expect lpcur 4
+tap EDIT
+expect lp2 16
+tap EDIT
+expect lp2 0
+# the bass: a white key puts a note at the cursor; held, OCT stretches it
+tap SEL
+key w0 down
+tap OCT+
+tap OCT+
+tap OCT+
+tap OCT-
+key w0 up
+expect lb4 164
+expect lb5 36
+expect lb6 36
+expect lb7 0
+expect lpcur 6
+spin ALGO -1
+key w4 down
+key w4 up
+expect lb4 164
+expect lb5 171
+expect lb6 0
+spin ALGO -1
+key w0 down
+key w0 up
+expect lb4 0
+expect lb5 171
+shot 15-edit.png
+tap SEQ
+expect lpedit 0

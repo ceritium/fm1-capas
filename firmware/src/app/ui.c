@@ -111,6 +111,7 @@ static void say(const char *a, const char *b)
 }
 void ui_say(const char *a, const char *b) { say(a, b); }
 static void mark_dirty(void);
+static void itoa_u(uint32_t v, char *b);
 static uint32_t hash(uint32_t h, uint32_t v);
 static void text_c(int32_t cx, int32_t y, const felucca_font_t *f, const char *s, uint16_t c);
 #define MAIN_Y 28
@@ -764,7 +765,7 @@ static void button(int b)
 {
     switch (b) {
     case B_HOME: set_view(ui.view == V_PLAY ? V_MELODY : V_PLAY); break;   /* (held: Capas) */
-    case B_SEQ: set_view(V_RHYTHM); break;
+    case B_SEQ: ui.view == V_LOOP ? lp_edit_on(!lp.edit) : set_view(V_RHYTHM); break;
     case B_FX: ui.view == V_LOOP ? lp_layer(L_DRUMS) : set_view(V_SOUND); break;
     case B_SEL: ui.view == V_LOOP ? lp_layer(L_BASS) : set_view(V_PADS); break;
     case B_ENV: lp_layer(L_CHORDS); break;      /* (only there: elsewhere they change the chord) */
@@ -820,6 +821,13 @@ static void button(int b)
         mark_dirty();
         break;
     case B_OCTDN: case B_OCTUP:
+        if (ui.view == V_LOOP) {                 /* the edit cursor (and editing, if it was not) */
+            if (!lp.edit && !lp.rec)
+                lp_edit_on(1);
+            else if (lp.edit)
+                lp_cursor(b == B_OCTUP ? 1 : -1);
+            break;
+        }
         if (ui.view == V_SEQ || (b == B_OCTDN && om_rec)) {   /* the sequence's page: the step's melody */
             if (b == B_OCTDN && om_rec)
                 seq_record(0);
@@ -994,6 +1002,13 @@ static void input(void)
         ui.btn_used |= 1u << B_OCTDN;
         seq_record(1);
     }
+    for (i = B_OCTDN; i <= B_OCTUP; i++)       /* OCT held while editing: the cursor runs */
+        if (ui.view == V_LOOP && lp.edit && (btn >> i & 1u) &&
+            plat_ms() - (i == B_OCTUP ? ui.octup_t : ui.octdn_t) >= 400u && plat_ms() - lp.rep_t >= 110u) {
+            ui.btn_used |= 1u << i;
+            lp.rep_t = plat_ms();
+            lp_cursor(i == B_OCTUP ? 1 : -1);
+        }
     if (ui.view == V_LOOP && (btn >> B_EDIT & 1u) && !(ui.btn_used >> B_EDIT & 1u) &&
         plat_ms() - lp.edit_t >= LP_HOLD_MS) {   /* EDIT held there: the loop cleared */
         ui.btn_used |= 1u << B_EDIT;
@@ -1012,7 +1027,10 @@ static void input(void)
     rec_follow();
     if ((e = plat_enc(EN_SELECT)) != 0)
         turn(EN_SELECT, P_TEMPO, e);
-    if ((e = plat_enc(EN_ALGO)) != 0 && ui.view != V_LOOP)   /* there the rhythm is the loop */
+    if ((e = plat_enc(EN_ALGO)) != 0 && ui.view == V_LOOP && lp.edit)   /* there the rhythm is the loop: */
+        while (e)                                                       /* ALGORITHM moves the edit cursor */
+            lp_cursor(e > 0 ? 1 : -1), e += e > 0 ? -1 : 1;
+    else if (e && ui.view != V_LOOP)
         knob_set(P_RHYTHM, proj.par[P_RHYTHM] + (e > 0 ? 1 : -1));
     if ((e = plat_enc(EN_PRESET)) != 0)
         set_select(proj.set + (e > 0 ? 1 : -1));
@@ -1479,6 +1497,8 @@ static void leds(void)
         if (lp.nundo)
             b |= 1u << B_EDIT;
         b |= 1u << LP_LAYER_BTN[lp.layer];
+        if (lp.edit)
+            b |= 1u << B_SEQ | 1u << B_OCTDN | 1u << B_OCTUP;
         if (lp.layer == L_BASS && proj.leds)
             for (i = 0; i < OM_NSTR; i++)
                 if (!(ui.keys >> WHITE_K[i] & 1u))

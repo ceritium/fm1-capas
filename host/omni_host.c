@@ -443,6 +443,10 @@ static int expect(const char *what, const char *val)
         got = song.bvol;
     else if (!strcmp(what, "lkit"))
         got = song.kit;
+    else if (!strcmp(what, "lpedit"))            /* editing step by step, and the cursor */
+        got = lp.edit;
+    else if (!strcmp(what, "lpcur"))
+        got = lp.cur;
     else if (!strcmp(what, "lprec"))
         got = lp.rec;
     else if (!strcmp(what, "lpundo"))
