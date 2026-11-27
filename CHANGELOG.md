@@ -6,6 +6,8 @@ version as its identity, FM-1_8XXYYZZ). `./release.sh X.Y.Z` turns *Unreleased* 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-27
+
 The first release. Capas is a looper for kids, built on Jambox FM-1 0.8.1, whose pages are still there under HOME.
 
 ### Added
@@ -22,3 +24,6 @@ The first release. Capas is a looper for kids, built on Jambox FM-1 0.8.1, whose
 - ARP: the chords as an arpeggio. Held with a black key: stutter, under water, slow, echo, no drums.
 - 64 built-in sounds for the chords and the melody.
 - Capas's name and version at boot.
+
+[Unreleased]: https://github.com/ceritium/fm1-capas/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ceritium/fm1-capas/releases/tag/v0.2.0
