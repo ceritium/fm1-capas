@@ -443,6 +443,12 @@ static int expect(const char *what, const char *val)
         got = lp_knob_get(K_LSND);
     else if (!strcmp(what, "lplayer"))
         got = lp.layer;
+    else if (!strcmp(what, "lpage"))             /* the knobs' page (FX SEL ENV LFO), and each knob's value */
+        got = lp.page;
+    else if (!strncmp(what, "lknob", 5))
+        got = knob_get(view_knob(atoi(what + 5) & 3));
+    else if (!strcmp(what, "melnote"))
+        got = om_mel_note;
     else if (!strcmp(what, "lbsound"))           /* the song's bass sound, its level, the drums' kit */
         got = song.bsound;
     else if (!strcmp(what, "lbvol"))
@@ -653,7 +659,16 @@ int main(int argc, char **argv)
             printf("\n");
         } else if (!strcmp(cmd, "expect"))
             fails += expect(a, b);
-        else if (!strcmp(cmd, "reboot")) {
+        else if (!strcmp(cmd, "oldsongs")) {       /* the songs kept as Capas 0.1.6 kept them (format 3) */
+            uint8_t *o = (uint8_t *)store[OBJ_SONG];
+            uint32_t i, f = 3;
+            for (i = 0; i < LP_NSONG; i++) {
+                memmove(o + i * SONG3_SIZE, o + i * sizeof(song_t), SONG3_SIZE);
+                memcpy(o + i * SONG3_SIZE + 4, &f, 4);
+            }
+            o[LP_NSONG * SONG3_SIZE] = bank.cur;
+            store_len[OBJ_SONG] = (int)(LP_NSONG * SONG3_SIZE + 4u);
+        } else if (!strcmp(cmd, "reboot")) {
             memset(&proj, 0, sizeof proj);
             boot();
         } else if (!strcmp(cmd, "echo"))

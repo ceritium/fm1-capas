@@ -1,0 +1,112 @@
+# Capas, the knobs' pages: FX the layer, SEL how it plays, ENV the levels, LFO the song; kept with the song
+wait 200
+expect lpage 0
+spin K1 3
+wait 80
+expect lplayer 3
+key w0 down
+wait 100
+expect melnote 60
+key w0 up
+# SEL: the melody an octave up
+tap SEL
+expect lpage 1
+spin K1 1
+expect lknob0 1
+wait 80
+key w0 down
+wait 100
+expect melnote 72
+key w0 up
+spin K2 -5
+spin K3 3
+spin K4 2
+expect lknob1 -5
+expect lknob2 3
+expect lknob3 7
+# LFO: the song in D, swung
+tap LFO
+expect lpage 3
+spin K3 2
+spin K2 6
+expect lknob2 2
+expect lknob1 6
+wait 80
+key w0 down
+wait 100
+expect melnote 74
+key w0 up
+spin K1 4
+expect tempo 120
+# ENV: the levels, the drums' its own
+tap ENV
+expect lpage 2
+expect lknob3 50
+spin K3 -20
+expect lknob2 30
+spin K1 -10
+# the bass: held, it dies away when short
+tap FX
+expect lpage 0
+spin K1 -2
+wait 80
+expect lplayer 1
+tap SEL
+expect lknob0 0
+spin K3 -5
+wait 80
+key w0 down
+wait 600
+expect bass_level <3
+key w0 up
+spin K3 5
+wait 80
+key w0 down
+wait 600
+expect bass_level >50
+key w0 up
+wait 100
+shot 18-pages.png
+# another song: as they come; back: as they were
+spin PRESET 1
+wait 80
+expect lknob2 0
+spin PRESET -1
+wait 80
+expect lknob2 0
+tap LFO
+expect lknob2 2
+expect lknob1 6
+wait 5000
+reboot
+wait 200
+tap ENV
+expect lknob2 30
+tap SEL
+expect lknob0 0
+tap FX
+spin K1 3
+wait 80
+tap SEL
+expect lknob0 1
+expect lknob1 -5
+# songs kept by Capas 0.1.6: as they were, the layers playing as they come
+tap FX
+spin K1 -2
+wait 80
+tap SEQ
+key b0 down
+key b0 up
+tap SEQ
+expect lp0 1
+wait 5000
+oldsongs
+reboot
+wait 200
+expect lp0 1
+expect lsong 0
+tap SEL
+expect lknob1 0
+spin PRESET 1
+wait 80
+expect lsong 1

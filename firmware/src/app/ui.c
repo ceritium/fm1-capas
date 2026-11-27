@@ -22,7 +22,9 @@ static const char *const VIEW_NAME[NVIEWS] = {"Play", "Rhythm", "Sound", "Chords
 /* the four knobs of each page: a parameter, or one of these */
 enum { K_PADROOT = 100, K_PADTYPE, K_LEDS, K_PLATE, K_DARK, K_VOICE, K_CVOICE, K_SHIFT, K_SYNC,
        K_SQSTEP, K_SQROOT, K_SQTYPE, K_SQBEATS, K_PADINV, K_BASS, K_LOAD, K_MEL, K_MDEN, K_MSEED, K_MREP, K_MRECM,
-       K_LAYER, K_LVOL, K_LSND, K_NONE };        /* (K_L*: Capas's, loop.c) */
+       K_LAYER, K_LVOL, K_LSND, K_LOCT, K_LBRI, K_LDUR, K_LECO, K_MIX, K_MIX1, K_MIX2, K_MIX3, K_SWING, K_TONE,
+       K_NONE };                                 /* (K_LAYER .. K_TONE: Capas's, loop.c) */
+#define K_LLAST K_TONE
 static const uint8_t VIEW_KNOB[NVIEWS][4] = {
     {K_VOICE, K_CVOICE, P_SUSTAIN, P_CHORD},
     {P_RHYTHM, P_TEMPO, P_RHYVOL, P_ABC},
@@ -33,7 +35,7 @@ static const uint8_t VIEW_KNOB[NVIEWS][4] = {
     {K_SYNC, K_BASS, K_MRECM, K_LOAD},
     {K_SQSTEP, K_SQROOT, K_SQTYPE, K_SQBEATS},
     {K_MEL, K_MDEN, K_MSEED, K_MREP},
-    {K_LAYER, K_LVOL, K_LSND, P_REVERB},
+    {K_LAYER, K_LVOL, K_LSND, P_REVERB},   /* (Capas's: LP_PAGE_KNOB) */
 };
 
 /* Strings, in the knob's order (the saved numbers are PL_*) */
@@ -117,6 +119,13 @@ static void text_c(int32_t cx, int32_t y, const felucca_font_t *f, const char *s
 #define MAIN_Y 28
 #define MAIN_H 144
 #include "loop.c"
+static const uint8_t LP_PAGE_KNOB[4][4] = {      /* Capas's pages: lp.page */
+    {K_LAYER, K_LVOL, K_LSND, P_REVERB},
+    {K_LOCT, K_LBRI, K_LDUR, K_LECO},
+    {K_MIX, K_MIX1, K_MIX2, K_MIX3},
+    {P_TEMPO, K_SWING, K_TONE, P_REVERB},
+};
+static int view_knob(int i) { return ui.view == V_LOOP ? LP_PAGE_KNOB[lp.page][i] : VIEW_KNOB[ui.view][i]; }
 
 static void itoa_u(uint32_t v, char *b)
 {
@@ -174,7 +183,7 @@ static int seq_plays(void) { return proj.seq_on && om_playing && (proj.seq[om_se
 /* ------------------------------------------------------------ values --- */
 static int knob_get(int k)
 {
-    if (k >= K_LAYER && k <= K_LSND)
+    if (k >= K_LAYER && k <= K_LLAST)
         return lp_knob_get(k);
     if (k == K_SYNC)
         return proj.sync;
@@ -234,9 +243,8 @@ static void knob_range(int k, int *lo, int *hi)
     } else if (k == K_SHIFT) {
         *lo = proj.plate == PL_CHORD ? -6 : 0;
         *hi = proj.plate == PL_CHORD ? 6 : 0;
-    } else if (k >= K_LAYER && k <= K_LSND) {
-        *lo = 0;
-        *hi = lp_knob_max(k);
+    } else if (k >= K_LAYER && k <= K_LLAST) {
+        lp_knob_range(k, lo, hi);
     } else if (k == K_MSEED) {
         *lo = 1;
         *hi = 99;
@@ -254,18 +262,19 @@ static const char *knob_name(int k)
 {
     if (k < P_NPARAMS)
         return om_param_info(k)->name;
+    if (k >= K_LAYER && k <= K_LLAST)
+        return lp_knob_name(k);
     return k == K_PADROOT ? "Root" : k == K_PADTYPE ? "Type" : k == K_LEDS ? "Lights" :
            k == K_PLATE ? "Strings" : k == K_DARK ? "Dark" : k == K_VOICE ? "Sound" : k == K_CVOICE ? "Chord snd" :
            k == K_SHIFT ? "Shift" : k == K_SYNC ? "Sync start" : k == K_SQSTEP ? "Step" : k == K_SQROOT ? "Root" :
            k == K_SQTYPE ? "Type" : k == K_SQBEATS ? "Beats" : k == K_PADINV ? "Invert" : k == K_BASS ? "Bass" :
            k == K_LOAD ? "Load" : k == K_MEL ? "Melody" : k == K_MDEN ? "Density" : k == K_MSEED ? "Seed" :
-           k == K_MREP ? "Repeat" : k == K_MRECM ? "Mel rec" : k == K_LAYER ? "Capa" : k == K_LVOL ? "Volumen" :
-           k == K_LSND ? "Sonido" : "";
+           k == K_MREP ? "Repeat" : k == K_MRECM ? "Mel rec" : "";
 }
 static void knob_text(int k, char *b)
 {
     int v = knob_get(k);
-    if (k >= K_LAYER && k <= K_LSND) {
+    if (k >= K_LAYER && k <= K_LLAST) {
         const char *n = lp_knob_text(k, v);
         if (!n) {
             itoa_u((uint32_t)v, b);
@@ -378,13 +387,15 @@ static void knob_set(int k, int v)
     v = v < lo ? lo : v > hi ? hi : v;
     if (v == knob_get(k))
         return;
-    if (k >= K_LAYER && k <= K_LSND) {
+    if (k >= K_LAYER && k <= K_LLAST) {
         lp_knob_set(k, v);
         return;
     }
     if (k < P_NPARAMS) {
         proj.par[k] = (int16_t)v;
         om_set(k, v);
+        if (k == P_TEMPO && ui.view == V_LOOP)
+            lp_tempo();
     } else if (k == K_PADROOT || k == K_PADTYPE || k == K_PADINV) {
         if (k == K_PADROOT)
             proj.pad_root[proj.set][ui.pad_sel] = (uint8_t)v;
@@ -969,6 +980,10 @@ static void input(void)
             continue;
         if (btn & m) {
             ui.btn_used &= ~m;
+            if (ui.view == V_LOOP && (i == B_FX || i == B_SEL || i == B_ENV || i == B_LFO)) {
+                ui.btn_used |= m;
+                lp_page(i == B_FX ? LP_PLAYER : i == B_SEL ? LP_PSET : i == B_ENV ? LP_PMIX : LP_PSONG);
+            }
             if (i == B_OCTUP)
                 ui.octup_t = plat_ms();
             if (i == B_OCTDN)
@@ -1056,7 +1071,7 @@ static void input(void)
     }
     for (i = 0; i < 4; i++)
         if ((e = plat_enc(EN_K1 + (int)i)) != 0) {
-            turn(EN_K1 + (int)i, VIEW_KNOB[ui.view][i], e);
+            turn(EN_K1 + (int)i, view_knob((int)i), e);
             ui.touched = (int8_t)i;
             ui.touch_until = plat_ms() + 1200u;
             ui.act_t = plat_ms();
@@ -1454,7 +1469,7 @@ static void draw_knobs(void)
     h = hash(h, ui.seq_sel | (uint32_t)seq_len() << 8);
     int now_touch = plat_ms() < ui.touch_until;
     for (i = 0; i < 4; i++)
-        h = hash(h, (uint32_t)knob_get(VIEW_KNOB[ui.view][i]));
+        h = hash(h, (uint32_t)knob_get(view_knob((int)i)) | (uint32_t)view_knob((int)i) << 16);
     h = hash(h, (uint32_t)now_touch);
     if (h == ui.sig[2])
         return;
@@ -1462,7 +1477,7 @@ static void draw_knobs(void)
     cv_begin(240, KNB_H, K_BG);
     cv_round(4, 2, 232, KNB_H - 6, 6, K_PANEL);
     for (i = 0; i < 4; i++) {
-        int k = VIEW_KNOB[ui.view][i], lo, hi, v;
+        int k = view_knob((int)i), lo, hi, v;
         int32_t x = (int32_t)i * 60, cx = x + 30, bw;
         int hot = now_touch && ui.touched == (int)i;
         char t[16];
@@ -1517,7 +1532,8 @@ static void leds(void)
                 k |= 1u << WHITE_K[i];
     }
     if (ui.view == V_LOOP) {                     /* REC: blinking while it counts in, on while it records */
-        b &= ~(1u << B_REC | 1u << B_ARP);
+        b &= ~(1u << B_REC | 1u << B_ARP | 1u << B_FX | 1u << B_SEL | 1u << B_ENV | 1u << B_LFO);
+        b |= 1u << (lp.page == LP_PLAYER ? B_FX : lp.page == LP_PSET ? B_SEL : lp.page == LP_PMIX ? B_ENV : B_LFO);
         if (lp.rec == 2 || (lp.rec == 1 && (ui.frame / 4u) & 1u))
             b |= 1u << B_REC;
         if (lp.nundo)

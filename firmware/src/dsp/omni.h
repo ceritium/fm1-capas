@@ -158,6 +158,12 @@ void om_layers(int rhythm, const uint8_t *bass, const uint8_t *chord, const uint
 void om_lay_chord(int c);                      /* the chord now (as in the table), 0 let go; meanwhile the table's waits */
 void om_lay_mel(int note);                     /* the melody now, 0 let go: the same */
 void om_lay_level(int which, int level);       /* the loop's chord (0), melody (1): 0 none .. 50 as it comes .. 100 twice */
+/* how the loop's layers (0 drums, 1 bass, 2 chord, 3 melody) play: OM_LS_OCT octaves up or down (the drums:
+ * semitones), OM_LS_BRI darker (-5) .. brighter (5), OM_LS_DUR shorter (-5: dying away as held) .. longer (5: a
+ * slow release), OM_LS_ECO the reverb 0 .. 10 (5 as it comes; the drums' none). And, the layer ignored, the
+ * song's OM_LS_SWING 0 .. 10 and OM_LS_TONE, semitones -6 .. 5. 0: as it comes */
+enum { OM_LS_OCT, OM_LS_BRI, OM_LS_DUR, OM_LS_ECO, OM_LS_SWING, OM_LS_TONE };
+void om_lay_set(int layer, int what, int value);
 void om_bass_note(int note);                   /* the bass now: note (MIDI) held, 0 let go. Meanwhile the loop's waits */
 #define OM_NBASS 8                             /* the bass's sounds: Jambox's own, then DX7 patches */
 void om_bass_sound(int i);

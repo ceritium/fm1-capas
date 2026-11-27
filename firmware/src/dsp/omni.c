@@ -202,7 +202,7 @@ void om_voicing_inv(int root, int type, int inv, int transpose, int octave, uint
 /* ------------------------------------------------------------ commands --- */
 enum { C_SET, C_CHORD, C_GATE, C_STRUM, C_PLAY, C_PANIC, C_CLOCK, C_PLATE, C_VOICE, C_CVOICE, C_SEQ, C_SEQTRK, C_BASS,
        C_MEL, C_MELREC, C_DRUM, C_CLICK, C_BNOTE, C_BSOUND, C_KIT,
-       C_LCHORD, C_LMEL, C_LLEVEL };
+       C_LCHORD, C_LMEL, C_LLEVEL, C_LSET };
 #define QN 64u
 static uint32_t q[QN];
 static volatile uint32_t q_w, q_r;
@@ -250,6 +250,58 @@ void om_layers(int rhythm, const uint8_t *bass, const uint8_t *chord, const uint
 void om_lay_chord(int c) { post(C_LCHORD, c, 0); }
 void om_lay_mel(int n) { post(C_LMEL, n, 0); }
 void om_lay_level(int which, int level) { post(C_LLEVEL, which, level); }
+void om_lay_set(int layer, int what, int value) { post(C_LSET, (layer & 3) | what << 2, value); }
+static int lay_on(void);
+/* om_lay_set, as the render uses it */
+#define LAY_RELK 0.99962f                       /* (REL_K) */
+#define TILT_A 0.157f                           /* the brightness's corner: ~1.2 kHz */
+static int8_t lay_oct[4], lay_tone;
+static float lay_bg[4] = {1.0f, 1.0f, 1.0f, 1.0f}, lay_es[4] = {0.0f, 1.0f, 1.0f, 1.0f}, lay_sw;
+static float lay_sk[2] = {1.0f, 1.0f}, lay_rr[2];   /* the bass's, the chord's: held, dying by; let go, by */
+static float lay_mk = 1.0f, lay_mrelk = LAY_RELK, lay_dk = 1.0f, lay_drate = 1.0f;
+static float tz_b, tz_c[OM_NCHORD], tz_m, tz_d[8];
+static inline float tilt(float x, float *z, float g)   /* a shelf: g 0 (dark) .. 1 (as it is) .. 3 */
+{
+    *z += TILT_A * (x - *z);
+    return *z + g * (x - *z);
+}
+static int lay_note(int n, int l)
+{
+    n += 12 * lay_oct[l] + lay_tone;
+    return n < 24 ? n + 12 * ((35 - n) / 12) : n > 108 ? n - 12 * ((n - 97) / 12) : n;
+}
+static void lay_set(int l, int w, int v)
+{
+    float t;
+    if (w == OM_LS_SWING) {
+        lay_sw = (float)(v < 0 ? 0 : v > 10 ? 10 : v) * 0.03f;
+    } else if (w == OM_LS_TONE) {
+        lay_tone = (int8_t)(v < -6 ? -6 : v > 5 ? 5 : v);
+    } else if (w == OM_LS_OCT) {
+        lay_oct[l] = (int8_t)(l ? (v < -2 ? -2 : v > 2 ? 2 : v) : 0);
+        if (!l)
+            lay_drate = fm_exp2f((float)(v < -6 ? -6 : v > 6 ? 6 : v) * (1.0f / 12.0f));
+    } else if (w == OM_LS_BRI) {
+        v = v < -5 ? -5 : v > 5 ? 5 : v;
+        lay_bg[l] = v < 0 ? 1.0f + 0.18f * (float)v : 1.0f + 0.2f * (float)v;
+    } else if (w == OM_LS_ECO) {
+        v = v < 0 ? 0 : v > 10 ? 10 : v;
+        lay_es[l] = l ? (float)v * 0.2f : (float)v * 0.08f;
+    } else if (w == OM_LS_DUR) {
+        v = v < -5 ? -5 : v > 5 ? 5 : v;
+        if (l == 1 || l == 2) {
+            t = 2.0f * fm_exp2f((float)(v + 1));             /* held: 2 s (-1) .. 0.12 s (-5) to die away */
+            lay_sk[l - 1] = v < 0 ? fm_expf(-4.6f / (t * OM_SR)) : 1.0f;
+            lay_rr[l - 1] = v > 0 ? 1.0f / (0.15f * fm_exp2f((float)v) * OM_SR) : 0.0f;   /* 0.3 .. 4.8 s */
+        } else if (l == 3) {
+            lay_mk = fm_exp2f(-0.6f * (float)v);
+            lay_mrelk = v > 0 ? fm_powf(LAY_RELK, lay_mk) : LAY_RELK;
+        } else {
+            t = 0.8f * fm_exp2f((float)(v + 1));             /* 0.8 s .. 0.05 s */
+            lay_dk = v < 0 ? fm_expf(-4.6f / (t * OM_SR)) : 1.0f;
+        }
+    }
+}
 void om_panic(void) { post(C_PANIC, 0, 0); }
 void om_clock(int msg) { post(C_CLOCK, msg, 0); }
 
@@ -398,6 +450,8 @@ static void dx_strum(str_t *v, int s, int n)
     str_age[s] = ++str_clock;
     dx_on(&dxs[s], dx_patch(voice - OM_NSV), n, !v->on);
     v->kd = fm_exp2f(-1.442695f * 4.6f / (0.6f * fm_exp2f(0.0432f * (float)par[P_SUSTAIN]) * OM_SR));
+    if (s == MEL && lay_on())
+        v->kd = fm_powf(v->kd, lay_mk);
 }
 
 static void midi(uint32_t st, uint32_t d1, uint32_t d2)
@@ -412,6 +466,8 @@ static void pluck(int s, int n)
 {
     str_t *v = &str[s];
     float u = fm_exp2f((float)(n - 69) * (1.0f / 12.0f)) * tunefac, base;
+    if (s == MEL)
+        om_mel_note = (uint8_t)n;
     if (v->on && v->note != n)
         midi(0x80 | STR_CH(s), v->note, 0);
     if (v->on)
@@ -449,7 +505,6 @@ static cv_t chv[OM_NCHORD], bsv;
 static uint8_t bass_kind;                      /* 0 root, 1 fifth, 2 third */
 
 static uint8_t bass_live, chord_live, mel_live;   /* om_bass_note, om_lay_chord, om_lay_mel: held */
-static int lay_on(void);
 
 static int bass_note(void)
 {
@@ -537,6 +592,7 @@ static void retune(void)
 typedef struct {
     uint32_t pos;
     uint8_t on;
+    float env;                                    /* (shortened: om_lay_set) */
 } drum_t;
 static drum_t drum[OM_NDRUM];
 static int rh, rh_next, step, pulse;            /* pulse: MIDI clock, 0..5 within a step */
@@ -811,7 +867,6 @@ static void mel_play(int d)                     /* the note: the melody's string
     mel_last2 = mel_last;
     mel_last = n;
     pluck(MEL, n);
-    om_mel_note = (uint8_t)n;
 }
 static void mel_let_go(void)
 {
@@ -1105,10 +1160,13 @@ static void bass_play(int n)                     /* the loop's bass, or the play
 
 static void lay_chord_play(int c)                /* the loop's chord, or the player's */
 {
-    root = (c - 1) % 12;
+    int i;
+    root = ((c - 1) % 12 + lay_tone + 12) % 12;
     type = (c - 1) / 12 < CH_NTYPES ? (c - 1) / 12 : 0;
     inv = INV_OM;
     retune();
+    for (i = 0; i < OM_NCHORD; i++)
+        chord_n[i] = (uint8_t)(chord_n[i] + 12 * lay_oct[2]);
     chord_cmd('T');
 }
 
@@ -1124,8 +1182,8 @@ static void lay_chord_off(void)
 
 static void bass_off(void)
 {
-    if (bsv.st != E_OFF && bsv.st != E_CUT) {
-        bsv.st = E_CUT;
+    if (bsv.st != E_OFF && bsv.st != E_CUT && bsv.st != E_REL) {
+        bsv.st = lay_on() && lay_rr[0] > 0.0f ? E_REL : E_CUT;
         midi(0x82, bsv.note, 0);
     }
 }
@@ -1136,6 +1194,7 @@ static void drums_hit(uint32_t d)
     for (i = 0; i < OM_NDRUM; i++)
         if (d >> i & 1u) {
             drum[i].pos = 0;            /* (Q12: played at kit_rate) */
+            drum[i].env = 1.0f;
             drum[i].on = 1;
             midi(0x99, GM_DRUM[i], 100);
             midi(0x89, GM_DRUM[i], 0);
@@ -1156,7 +1215,7 @@ static void do_step(void)
     if (lay_on() && !bass_live) {
         uint8_t c = lay_bass[step & 31];
         if (c & 0x80u)
-            bass_play(c & 0x7F);
+            bass_play(lay_note(c & 0x7F, 1));
         else if (!c)
             bass_off();
     }
@@ -1170,7 +1229,7 @@ static void do_step(void)
     if (lay_on() && lay_mel && !mel_live) {
         uint8_t c = lay_mel[step & 31];
         if (c & 0x80u)
-            pluck(MEL, c & 0x7F);
+            pluck(MEL, lay_note(c & 0x7F, 3));
         else if (!c && str[MEL].on && !str[MEL].rel)
             mel_let_go();
     }
@@ -1565,9 +1624,12 @@ static void drain(void)
         case C_LMEL:
             mel_live = (uint8_t)(a != 0);
             if (a > 0 && a < 128)
-                pluck(MEL, a);
+                pluck(MEL, lay_on() ? lay_note(a, 3) : a);
             else
                 mel_let_go();
+            break;
+        case C_LSET:
+            lay_set(a & 3, a >> 2, b);
             break;
         case C_LLEVEL:
             b = b < 0 ? 0 : b > 100 ? 100 : b;
@@ -1579,7 +1641,7 @@ static void drain(void)
         case C_BNOTE:
             bass_live = (uint8_t)(a != 0);
             if (a)
-                bass_play(a);
+                bass_play(lay_on() ? lay_note(a, 1) : a);
             else
                 bass_off();
             break;
@@ -1631,8 +1693,9 @@ static float mel_g(void) { return lay_on() ? lay_mg : mel_gain; }
 
 static void render_dx(str_t *v, int s, uint32_t n)
 {
+    const int lm = s == MEL && lay_on(), tm = lm && lay_bg[3] != 1.0f;
     const float lvl = 0.4f * v1 * (s == MEL ? mel_g() : 1.0f), gl = pan_l[s], gr = pan_r[s],
-                kd = v->rel ? v->kd * REL_K : v->kd;
+                kd = v->rel ? v->kd * (lm ? lay_mrelk : REL_K) : v->kd, rs = rsend * (lm ? lay_es[3] : 1.0f);
     float e = v->v, g = v->g;
     uint32_t j;
     dx_render(&dxs[s], dxbuf, n);
@@ -1640,9 +1703,11 @@ static void render_dx(str_t *v, int s, uint32_t n)
         float o;
         g += 0.05f * (e - g);
         o = dxbuf[j] * g * lvl;
+        if (tm)
+            o = tilt(o, &tz_m, lay_bg[3]);
         mixl[j] += o * gl;
         mixr[j] += o * gr;
-        send[j] += o * rsend;
+        send[j] += o * rs;
         e *= kd;
         if (e < 1e-4f) {
             e = 0.0f;
@@ -1667,6 +1732,9 @@ static void render_strings(uint32_t n)
         str_t *v = &str[s];
         float pos = v->pos, y1 = v->y1, y2 = v->y2, e = v->v, g = v->g, c = v->c, m = v->m;
         const float inc = v->inc, gl = pan_l[s], gr = pan_r[s], sg = s == MEL ? mel_g() : 1.0f;
+        const int lm = s == MEL && lay_on(), tm = lm && lay_bg[3] != 1.0f;
+        const float sr = lm ? sus_rate * lay_mk : sus_rate, rk = lm ? lay_mrelk : REL_K,
+                    rs = rsend * (lm ? lay_es[3] : 1.0f);
         uint32_t j;
         if (!v->on) {
             str_level(s, 0.0f);
@@ -1690,13 +1758,15 @@ static void render_strings(uint32_t n)
             y2 += c * (x2 - y2);
             g += 0.05f * (e - g);
             o = (y1 * g1 + y2 * g2) * g * sg;
+            if (tm)
+                o = tilt(o, &tz_m, lay_bg[3]);
             mixl[j] += o * gl;
             mixr[j] += o * gr;
-            send[j] += o * rsend;
+            send[j] += o * rs;
             pos = adv(pos, inc);
-            e -= sus_rate * (0.34f + 8.5f * e * e * e);
+            e -= sr * (0.34f + 8.5f * e * e * e);
             if (v->rel)
-                e *= REL_K;
+                e *= rk;
             if (e <= 0.0f) {
                 e = 0.0f;
                 if (g < 1e-4f) {
@@ -1738,7 +1808,14 @@ static float env_step(cv_t *v, int bass)
         }
         break;
     case E_REL:
-        v->v -= bass ? (1.0f / OM_SR) / 0.333f * (0.5f + v->v) : (1.0f / OM_SR) / 0.18f;
+        if (lay_rr[!bass] > 0.0f && lay_on())
+            v->v -= lay_rr[!bass];
+        else
+            v->v -= bass ? (1.0f / OM_SR) / 0.333f * (0.5f + v->v) : (1.0f / OM_SR) / 0.18f;
+        break;
+    case E_SUS:
+        if (lay_sk[!bass] < 1.0f && lay_on() && (v->v *= lay_sk[!bass]) < 1e-3f)
+            v->v = 0.0f;
         break;
     case E_CUT:
         v->v -= (1.0f / OM_SR) / 0.004f;
@@ -1757,7 +1834,7 @@ static float env_step(cv_t *v, int bass)
 }
 
 /* a chord note as a DX7's voice: the chord's own envelope over the patch with its key held */
-static void render_dx_chord(cv_t *v, dxv_t *c, uint32_t n, float gc)
+static void render_dx_chord(cv_t *v, dxv_t *c, uint32_t n, float gc, float *tz, float es)
 {
     uint32_t j;
     dx_render(c, dxbuf, n);
@@ -1765,9 +1842,11 @@ static void render_dx_chord(cv_t *v, dxv_t *c, uint32_t n, float gc)
         float o;
         v->g += 0.05f * (env_step(v, 0) - v->g);
         o = dxbuf[j] * v->g * gc * 0.4f;
+        if (tz)
+            o = tilt(o, tz, lay_bg[2]);
         mixl[j] += o;
         mixr[j] += o;
-        send[j] += o * csend;
+        send[j] += o * csend * es;
     }
 }
 
@@ -1775,14 +1854,16 @@ static void render_chord(uint32_t n)
 {
     int i;
     uint32_t j;
-    const float gc = 0.4f * cvol * 0.7071f * (lay_on() ? lay_cg : 1.0f), gb = cvol * 0.7071f * bvol;
+    const int lay = lay_on(), tc = lay && lay_bg[2] != 1.0f, tb = lay && lay_bg[1] != 1.0f;
+    const float gc = 0.4f * cvol * 0.7071f * (lay ? lay_cg : 1.0f), gb = cvol * 0.7071f * bvol,
+                ec = lay ? lay_es[2] : 1.0f, eb = lay ? lay_es[1] : 1.0f;
     float lvl = 0.0f;
     for (i = 0; i < OM_NCHORD; i++) {
         cv_t *v = &chv[i];
         if (v->st == E_OFF)
             continue;
         if (DXC) {
-            render_dx_chord(v, &dxc[i], n, gc);
+            render_dx_chord(v, &dxc[i], n, gc, tc ? &tz_c[i] : 0, ec);
             lvl = fm_maxf(lvl, v->v);
             continue;
         }
@@ -1790,9 +1871,11 @@ static void render_chord(uint32_t n)
             float e = env_step(v, 0), o;
             v->g += 0.05f * (e - v->g);
             o = wave(OM_WAVE_CHORD, v->pos) * v->g * gc;
+            if (tc)
+                o = tilt(o, &tz_c[i], lay_bg[2]);
             mixl[j] += o;
             mixr[j] += o;
-            send[j] += o * csend;
+            send[j] += o * csend * ec;
             v->pos = adv(v->pos, v->inc);
         }
         lvl = fm_maxf(lvl, v->v);
@@ -1805,9 +1888,11 @@ static void render_chord(uint32_t n)
             float o;
             v->g += 0.05f * (env_step(v, 1) - v->g);
             o = dxbuf[j] * v->g * gb * 1.1f;
+            if (tb)
+                o = tilt(o, &tz_b, lay_bg[1]);
             mixl[j] += o;
             mixr[j] += o;
-            send[j] += o * csend * 0.5f;
+            send[j] += o * csend * 0.5f * eb;
         }
     } else if (bsv.st != E_OFF) {
         cv_t *v = &bsv;
@@ -1815,9 +1900,11 @@ static void render_chord(uint32_t n)
             float e = env_step(v, 1), o;
             v->g += 0.05f * (e - v->g);
             o = (wave(OM_WAVE_BASS_BASE, v->pos) + wave(OM_WAVE_BASS_MOD, v->pos) * (1.0f - e * e)) * v->g * gb;
+            if (tb)
+                o = tilt(o, &tz_b, lay_bg[1]);
             mixl[j] += o;
             mixr[j] += o;
-            send[j] += o * csend * 0.5f;               /* a little: a wet bass muddies */
+            send[j] += o * csend * 0.5f * eb;          /* a little: a wet bass muddies */
             v->pos = adv(v->pos, v->inc);
         }
     }
@@ -1829,6 +1916,9 @@ static void render_drums(uint32_t n)
     int i;
     uint32_t j;
     const float g = rvol * (1.0f / 32768.0f) * 0.7071f;
+    const int lay = lay_on(), tb = lay && lay_bg[0] != 1.0f;
+    const uint32_t rate = lay ? (uint32_t)((float)kit_rate * lay_drate) : kit_rate;
+    const float dk = lay ? lay_dk : 1.0f, es = lay ? lay_es[0] : 0.0f;
     for (i = 0; i < OM_NDRUM; i++) {
         drum_t *d = &drum[i];
         const int16_t *w = OM_DRUM[i];
@@ -1845,9 +1935,19 @@ static void render_drums(uint32_t n)
             k = d->pos >> 12;
             f = (float)(d->pos & 4095u) * (1.0f / 4096.0f);
             o = ((float)w[k] + (float)(w[k + 1] - w[k]) * f) * g;
-            d->pos += kit_rate;
+            d->pos += rate;
+            if (dk < 1.0f) {
+                o *= d->env;
+                if ((d->env *= dk) < 1e-3f) {
+                    d->on = 0;
+                    break;
+                }
+            }
+            if (tb)
+                o = tilt(o, &tz_d[i], lay_bg[0]);
             mixl[j] += o;
             mixr[j] += o;
+            send[j] += o * es;
         }
     }
     for (j = 0; j < n && click_env > 0.001f; j++) {   /* the tick: a triangle, gone in ~30 ms */
@@ -1892,7 +1992,8 @@ void om_render(int32_t *out, uint32_t n, uint32_t gain_q12)
         if (om_playing && !om_ext) {
             if (pulse_left <= 0.0f) {
                 clock_pulse();
-                pulse_left += step_len * (1.0f / 6.0f);
+                pulse_left += step_len * (1.0f / 6.0f) *
+                              (lay_sw > 0.0f && lay_on() ? (om_step & 1u ? 1.0f - lay_sw : 1.0f + lay_sw) : 1.0f);
             }
             if ((float)k > pulse_left)
                 k = (uint32_t)pulse_left + 1u;
