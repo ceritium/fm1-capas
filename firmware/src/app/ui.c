@@ -1614,6 +1614,8 @@ void ui_init(void)
     lp_init();
 #ifndef LP_NO_BOOT
     set_view(V_LOOP);
+    say("CAPAS", OM_VERSION);                    /* the version, in case the splash went by unseen */
+    ui.msg_until = plat_ms() + 3000u;
 #endif
     lcd_fill(0, 0, 240, 240, K_BG);
 }

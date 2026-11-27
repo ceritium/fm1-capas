@@ -145,7 +145,7 @@ static void fm1_fault(const fm1_crash_t *c)
     uint32_t t0;
     fm1_audio_stop();
     lcd_fill(0, 0, 240, 240, RGB(160, 0, 0));
-    draw_text_box(0, 8, 240, &FONT_S, "Jambox CRASH", C_WHITE, 1);
+    draw_text_box(0, 8, 240, &FONT_S, "Capas CRASH", C_WHITE, 1);
     hexs(b, c->vec);
     draw_text_box(10, 40, 220, &FONT_S, b, C_WHITE, 0);
     hexs(b, c->pc);
@@ -182,7 +182,7 @@ static void safe_main(void)
     char b[24];
     uint32_t t0, play;
     lcd_fill(0, 0, 240, 240, C_BLACK);
-    draw_text_box(0, 18, 240, &FONT_B, "Jambox SAFE MODE", C_HI, 1);
+    draw_text_box(0, 18, 240, &FONT_B, "Capas SAFE MODE", C_HI, 1);
     draw_text_box(0, 52, 240, &FONT_S, "IT CRASHED TWICE", C_WHITE, 1);
     draw_text_box(0, 72, 240, &FONT_S, "WHILE STARTING.", C_WHITE, 1);
     draw_text_box(0, 102, 240, &FONT_S, "NO SOUND. USB IS ON:", C_WHITE, 1);
@@ -212,7 +212,7 @@ static void safe_main(void)
         if ((fm1_in.buttons & play) && fm1_ms - t0 > 500u) {
             bootguard.failed = 0;                   /* try Jambox again, from scratch */
             bootguard.pending = 0;
-            draw_text_box(0, 172, 240, &FONT_S, "STARTING Jambox...", C_HI, 1);
+            draw_text_box(0, 172, 240, &FONT_S, "STARTING Capas...", C_HI, 1);
             usb_detach();
             fm1_delay_ms(30);
             fm1_reboot();
@@ -233,10 +233,10 @@ static void splash(void)
     lcd_fill(0, 0, 240, 240, RGB(250, 244, 232));
     cv_begin(240, 84, RGB(250, 244, 232));
     {
-        int32_t w = text_w(&FONT_L, "Jambox");
-        cv_text((240 - w) / 2, 0, &FONT_L, "Jambox", RGB(242, 120, 72));
-        w = text_w(&FONT_S, "A chord harp for the FM-1");
-        cv_text((240 - w) / 2, 42, &FONT_S, "A chord harp for the FM-1", RGB(150, 136, 118));
+        int32_t w = text_w(&FONT_L, "Capas");
+        cv_text((240 - w) / 2, 0, &FONT_L, "Capas", RGB(242, 120, 72));
+        w = text_w(&FONT_S, "Musica por capas");
+        cv_text((240 - w) / 2, 42, &FONT_S, "Musica por capas", RGB(150, 136, 118));
         w = text_w(&FONT_XS, OM_VERSION);              /* the version, small, under it */
         cv_text((240 - w) / 2, 64, &FONT_XS, OM_VERSION, RGB(150, 136, 118));
     }
