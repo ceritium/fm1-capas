@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Make the Jambox FM-1 site for GitHub Pages (https://raydnoper.github.io/fm1-jambox/):
+"""Make the Capas site for GitHub Pages (https://ceritium.github.io/fm1-capas/):
 
-  index.html                    what Jambox FM-1 is, how it plays, and the ways in: try, install, download, source
+  index.html                    what Capas is, how it plays, and the ways in: try, install, download, source
   img/                          screenshots (docs/img)
-  emu/                          Jambox FM-1 in the browser (build/emu, from web/emu/build.sh)
+  emu/                          Capas in the browser (build/emu, from web/emu/build.sh)
   install/index.html            the web installer (web/omni_installer.html, with fm1pkg.js, fm1ota.js and
                                 the package's metadata inlined; Chrome or Edge, Web MIDI)
-  editor/index.html             the editor of chord sets, rhythms and FM sounds (web/omni_editor.html, with fomni_ed.js inlined; it talks
+  editor/index.html             Jambox's editor of chord sets, rhythms and FM sounds (web/omni_editor.html, with fomni_ed.js inlined; it talks
                                 to the FM-1 over Web MIDI, or to emu/ in another tab)
   switch/                       the firmware switcher (web/omni_switch.html: several packages kept in the browser,
                                 any of them installed; with switch_sw.js it works off line, as an app on a phone)
@@ -29,15 +29,15 @@ SRC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC / "web"))
 from make_site import product_of, strip_module  # noqa: E402  (Felucca's: the package format)
 
-REPO = "https://github.com/RayDNoper/fm1-jambox"
+REPO = "https://github.com/ceritium/fm1-capas"
 
 LANDING = """<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Jambox FM-1</title>
-<meta name="description" content="A chord harp for the M-VAVE FM-1, inspired by the Suzuki Omnichord: strum the white keys, pick chords on the black ones.">
+<title>Capas</title>
+<meta name="description" content="A looper for kids on the M-VAVE FM-1: drums, bass, chords and melody, a layer at a time, over a loop of two bars.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
@@ -71,72 +71,67 @@ code { font-size: .9em; }
 ul.pages { padding-left: 1.2rem; margin: 0 0 1rem; }
 ul.pages li { margin: 0 0 .4rem; }
 ul.pages b { color: var(--teal); }
-.video { position: relative; aspect-ratio: 16 / 9; max-width: 100%; margin: 0 0 1.4rem; border-radius: 14px; overflow: hidden; background: #000; }
-.video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 </style>
 </head>
 <body>
 <main>
-<h1>Jambox FM-1</h1>
-<div class="video"><iframe src="https://www.youtube-nocookie.com/embed/pahaM6nzucE" title="FoMni-1, which Jambox FM-1 is forked from, running on the FM-1"
-  allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
-<p class="lede">A chord harp for the M-VAVE FM-1, inspired by the Suzuki Omnichord. Pick a chord on the black
-keys, run a finger across the white keys, and it rings out. Behind it are an organ-like chord, a bass, and the
-OM-84's ten rhythms and a reggae one, which can play the bass and chord in time.</p>
+<h1>Capas</h1>
+<p class="lede">A looper for kids on the M-VAVE FM-1. A song is four layers over a loop of 32 steps (two bars):
+drums, bass, chords and melody. Record them one at a time while the loop plays, or put the notes in step by step,
+and change how each one sounds with the knobs. There are twelve songs, each with two parts (A and B), kept on the FM-1 as you go.</p>
 <div class="shots">
-  <img src="img/screen-strum.png" width="240" height="240" alt="Jambox FM-1's screen: the chord C, sixteen strings ringing, the chord buttons below">
-  <img src="img/screen-chord.png" width="240" height="240" alt="Jambox FM-1's screen: A minor held">
-  <img src="img/screen-rhythm.png" width="240" height="240" alt="Jambox FM-1's rhythm page: the Rock 1 pattern">
+  <img src="img/capas-song.png" width="240" height="240" alt="Capas's screen: a song's drums, bass, chords and melody over two bars">
+  <img src="img/capas-settings.png" width="240" height="240" alt="Capas's settings page: how the bass plays">
 </div>
-<div class="status"><strong>Version __VERSION__.</strong> It installs and
+<div class="status"><strong>Version __VERSION__.</strong> Not yet tried much on a real FM-1. It installs and
 uninstalls the way Felucca and X0X do, and the installer can put M-VAVE's own firmware back. Installing is at your own risk.</div>
-<nav class="ways" aria-label="Get Jambox FM-1">
-  <a href="emu/"><strong>Try it in the browser</strong><span>The same code the FM-1 runs, with sound. Drag across the white keys to strum; no FM-1 needed.</span></a>
-  <a href="editor/"><strong>Editor</strong><span>The chords on the black keys, eight sets of them, rhythms of your own on a step grid, and a DX7 bank (.syx) of FM sounds for the strings and the chord, from the browser with the FM-1 connected by USB. It works with the emulator too.</span></a>
+<nav class="ways" aria-label="Get Capas">
+  <a href="emu/"><strong>Try it in the browser</strong><span>The same code the FM-1 runs, with sound; no FM-1 needed.</span></a>
   <a href="install/"><strong>Install</strong><span>From Chrome or Edge, with the FM-1 connected by USB. Nothing to install on the computer.</span></a>
-  <a href="switch/"><strong>Firmware switcher</strong><span>For the stage: keep several FM-1 firmwares on a phone or laptop and write any of them over USB. It works without a network once opened.</span></a>
+  <a href="switch/"><strong>Firmware switcher</strong><span>Keep several FM-1 firmwares on a phone or laptop and write any of them over USB. It works without a network once opened.</span></a>
   <a href="firmware/__PKG__"><strong>Download __PKG__</strong><span>For the command-line installer: <code>python3 tools/fm1_install.py __PKG__</code></span></a>
-  <a href="__REPO__"><strong>Source</strong><span>GitHub, GPL-3.0. Built on Felucca by Hügelton Instruments; sounds and rhythms from Jan125's Chordian.</span></a>
+  <a href="__REPO__"><strong>Source</strong><span>GitHub, GPL-3.0. Built on Jambox FM-1, FoMni-1 and Felucca; sounds and rhythms from Jan125's Chordian.</span></a>
 </nav>
 
 <h2>Playing</h2>
 <table>
-<tr><td>White keys</td><td>The strum plate. Each key plucks a string of the chord: root, third and fifth, folded into an F#–F window, five groups up and a root on top, as on the Omnichord. Strings on the Setup page changes this: Linear plays the chord's tones straight up, without the folding; Fixed makes each white key play its own note, F3 to G5 in C major, moved by Transpose and Octave; Relative lays out the scale of the chord that is playing, up from its root.</td></tr>
-<tr><td>Black keys</td><td>The chord buttons: F C G, Dm Am, Em G7 E7, D7 Bb, A7 in the first chord set. Hold ENV for the minor, LFO for the 7th, both for the m7. Change any of them on the Chords page (SEL).</td></tr>
-<tr><td>PLAY · REC</td><td>The rhythm, on and off. REC is the chord sequence: it opens its page, where chord buttons write its steps, and PLAY plays it.</td></tr>
-<tr><td>ARP</td><td>Chord hold: the chord keeps going after you let go.</td></tr>
-<tr><td>OCT− · OCT+</td><td>Move the strum plate an octave.</td></tr>
-<tr><td>SELECT</td><td>Tempo.</td></tr>
-<tr><td>ALGORITHM</td><td>Rhythm: the eleven it comes with, then your own (made in the editor).</td></tr>
-<tr><td>PRESETS</td><td>Chord set, 1 to 8: what the black keys play. As they come, the sets are the same buttons in C, G, D, A, E, F, Bb and Eb.</td></tr>
-<tr><td>KNOB 1–4</td><td>The four values on the screen (see the pages below).</td></tr>
-<tr><td>SAVE</td><td>Saves. Jambox FM-1 also saves by itself a few seconds after a change, once it's quiet.</td></tr>
+<tr><td>KNOB 1</td><td>The layer the keys play: drums, bass, chords or melody (on the FX page, as it starts).</td></tr>
+<tr><td>Black keys</td><td>The drums (kick, snare, hi-hat, claves, cymbal), or on the chords layer the chords C, F, G, Am and Dm.</td></tr>
+<tr><td>White keys</td><td>The bass and the melody, in C major.</td></tr>
+<tr><td>PLAY</td><td>The loop, on and off.</td></tr>
+<tr><td>REC</td><td>Record into the layer as the loop goes round (stopped: it counts a bar in first). Each time round that adds something is one undo.</td></tr>
+<tr><td>EDIT</td><td>Undo; held, clears the layer.</td></tr>
+<tr><td>OCT− · OCT+</td><td>Edit step by step: the first press starts editing, then they move the cursor (and repeat while held); so does ALGORITHM. A key puts its note or drum at the cursor, and held while the cursor moves it makes the note longer. SEQ leaves.</td></tr>
+<tr><td>SELECT</td><td>The song's tempo.</td></tr>
+<tr><td>PRESETS</td><td>The song. Hold SAVE while turning it to copy this song to another.</td></tr>
+<tr><td>GLO</td><td>The song's other part: at once when stopped, from the loop's top while it plays. SAVE + GLO copies this part into the other.</td></tr>
+<tr><td>ARP</td><td>The chords as an arpeggio, a note a step: up, down, up and down, off. Held with a black key, an effect while you hold it: stutter, under water, slow, echo, no drums.</td></tr>
+<tr><td>HOME</td><td>Jambox FM-1's pages: its chord harp, rhythms and sequencer. HOME held comes back.</td></tr>
 </table>
 
-<h2>The pages</h2>
-<p>Each page puts four values on KNOB 1–4. EDIT steps through the pages.</p>
+<h2>The knobs</h2>
+<p>FX, SEL, ENV and LFO pick what KNOB 1–4 do; the button of the page in use is lit. Each song keeps its layers, sounds, levels, settings and tempo.</p>
 <ul class="pages">
-  <li><b>HOME: Play.</b> Voice 1, Voice 2, Sustain, Chord level.</li>
-  <li><b>HOME again: Melody.</b> A tune made up as it plays, over the chords, while the rhythm runs and a chord sounds (held, CHORD HOLD or the sequence), on the strings' voice. Melody (Off, or its level), Density (from a few long notes to busy runs), Seed (each of 1 to 99 its own tune: the same seed over the same chords plays the same melody again, from PLAY), Repeat (how much it keeps to its opening figure rather than wandering). It follows rules songwriters keep: the chord's tones on the strong beats, mostly steps of the scale, a leap turned back from, a two-bar figure heard again over the next chords, and four-bar phrases ending on the root or third. You can strum along over it.</li>
-  <li><b>SEQ: Rhythm.</b> Rhythm, Tempo, Drums level, Auto bass (on: the bass and chord play in time with the rhythm).</li>
-  <li><b>FX: Sound.</b> Reverb (the strings' send), Space (the plate's size), Width, Chord rev (the chord and bass's send). The drums stay dry.</li>
-  <li><b>SEL: Chords.</b> Change the chord on any black key: press the key, then turn Root (KNOB 1) and Type (KNOB 2). The change goes into the chord set in use (PRESETS), so each set can hold a song's chords. KNOB 3 is Transpose (−6 to +6). KNOB 4, Invert, is how that button's chord lies: OM, as the Omnichord has it (its notes folded into one fixed octave, the root in the bass); Root, root position; 1st and 2nd, the inversions, with their bottom note in the bass too (C/E, C/G). Dots under a chord's name show it. (OCT− and OCT+ still move the strum plate's octave.)</li>
-  <li><b>GLO: Setup.</b> Strings (Triads: the white keys play the chord's tones, folded into one octave a group as on the Omnichord; Linear: the same tones straight up the keys, five octaves from two below the middle to two above, each key higher than the last; Fixed: their own notes, a scale; Relative: the scale of the chord that is playing), Shift (with Relative: the scale moved along the keys, −6 to +6 of its steps, for a melody that sits elsewhere than from the root up), Tune, MIDI out. Press GLO again for <b>Setup 2</b>: Lights (On: the key lights, and the unlit buttons glow dimly so they can be read; Keys: the key lights only; Off), Dark (the screen in dark colours), Harp and Chord (the voice of the strings and of the chord: the Omnichord's, or a sound of a DX7 bank given to it with the editor). And once more for <b>Setup 3</b>: Sync start (the rhythm waits for your first chord), Bass (the bass against the chord: 50 as it comes, 0 none, 100 twice as loud) and Mel rec (recording a step's melody: Replace, each time round with notes replaces it; Layer, adds to it).</li>
-  <li><b>REC: Sequence.</b> A chord sequence: eight tracks of up to 32 steps, each step a chord for a number of beats. The track in use plays round while the rhythm runs; hold REC and press one of the first eight chord buttons for another, which starts when the one playing comes round. With the rhythm stopped, press chord buttons one after another: each writes a step. KNOB 1 picks a step, KNOB 2 and 3 change its Root and Type, KNOB 4 its Beats (turned down to End, the sequence ends before that step). The rhythm and tempo can change as it plays. PRESETS plays the same sequence in the key of another chord set. REC again on this page switches the sequence off. <b>Melodies on the steps:</b> OCT− gives the step at the cursor a melody made for its chord (again: another), OCT+ copies a step's melody or pastes it into a step without one, OCT+ held takes it away; a note on the step shows it. A track with melodies plays them, the same each time round, and rests on its other steps. <b>Your own:</b> hold OCT− to record the step's melody. The rhythm plays a bar to count in, on the step's chord, then the step round and round: what you play on the white keys (or MIDI channel 1) is its melody, to the nearest sixteenth, one note at a time. Each time round you play in is a take (Replace or Layer, as Setup 3 has it); one you leave alone keeps the last. OCT− again (or PLAY) stops. Two notes on the step show a melody of your own; OCT+ copies, pastes and takes it away as the others.</li>
+  <li><b>FX: the layer.</b> Layer, its level, its sound (drum kits, bass sounds, 64 built-in sounds), reverb.</li>
+  <li><b>SEL: how the layer plays.</b> Octave (the drums: tuning), brightness, length (shorter dies away while held, longer rings on after), echo.</li>
+  <li><b>ENV: the levels.</b> Drums, bass, chords, melody.</li>
+  <li><b>LFO: the song.</b> Tempo, swing, key (all but the drums), and A and B taking turns by themselves.</li>
 </ul>
-<h2>MIDI</h2>
-<p>MIDI comes in over USB and the TRS jack (the FM-1's jack is an input), and goes out over USB.</p>
-<ul class="pages">
-  <li><b>In, channel 1.</b> Notes pluck the nearest string.</li>
-  <li><b>In, channel 2.</b> Play a chord on a keyboard and it becomes the chord, as if you'd pressed a black key.</li>
-  <li><b>In, clock.</b> The rhythm follows MIDI clock and start / stop; the screen shows EXT for the tempo.</li>
-  <li><b>Out</b> (on by default, Setup page). The strings on channel 1, the chord on 2, the bass on 3, the melody on 4, the drums on 10, and clock with start / stop when the rhythm runs on its own tempo.</li>
-</ul>
+
+<h2>Jambox FM-1's pages</h2>
+<p>Under HOME, everything of <a href="https://github.com/RayDNoper/fm1-jambox">Jambox FM-1</a> is there: the chord
+harp, its rhythms, chord sequence and setup. Its <a href="editor/">editor</a> works with them (chord sets, rhythms of
+your own and DX7 sounds for the harp), over USB or with the emulator; Capas's songs aren't in it.</p>
+
 <p class="small">To go back to the official
 firmware, use the installer's "Back to the stock firmware", or M-VAVE's updater, M-UPGRADE, from
 <a href="https://www.m-vave.com/download">m-vave.com/download</a>. Omnichord is a trademark of Suzuki; M-VAVE and FM-1 are
-trademarks of their owners. Jambox FM-1 is not affiliated with any of them.</p>
-<p class="small">Jambox FM-1 is inspired by and forked from <a href="https://github.com/charlesvestal/fm1-fomni">FoMni-1</a>.</p>
+trademarks of their owners. Capas is not affiliated with any of them.</p>
+<p class="small">Capas is built on <a href="https://github.com/RayDNoper/fm1-jambox">Jambox FM-1</a>, which is
+inspired by and forked from <a href="https://github.com/charlesvestal/fm1-fomni">FoMni-1</a>. The rhythms, waves and
+drum sounds come from <a href="https://github.com/Jan125/pb.chordian">Chordian</a>, Jan125's OM-84 emulator (CC0); the
+platform is <a href="https://github.com/hugelton/Felucca">Felucca</a>'s by Leo Kuroshita (Hügelton Instruments), by way
+of <a href="https://github.com/charlesvestal/fm1-x0x">X0X</a>.</p>
 </main>
 </body>
 </html>

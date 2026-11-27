@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Jambox FM-1 in the browser</title>
-<meta name="description" content="Play Jambox FM-1, a chord harp firmware for the M-VAVE FM-1 inspired by the Omnichord, in your browser: the same code the FM-1 runs.">
+<title>Capas in the browser</title>
+<meta name="description" content="Play Capas, a looper for kids on the M-VAVE FM-1, in your browser: the same code the FM-1 runs.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
@@ -63,9 +63,9 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
 <body>
 <main>
 <header>
-  <h1>Jambox FM-1</h1>
-  <p>a chord harp for the FM-1, in the browser: the same code the FM-1 runs</p>
-  <nav><a href="../">About</a><a href="../install/">Install</a><a href="https://github.com/RayDNoper/fm1-jambox">Source</a></nav>
+  <h1>Capas</h1>
+  <p>a looper for kids on the FM-1, in the browser: the same code the FM-1 runs</p>
+  <nav><a href="../">About</a><a href="../install/">Install</a><a href="https://github.com/ceritium/fm1-capas">Source</a></nav>
 </header>
 
 <p class="turn">Turn your phone sideways for bigger controls.</p>
@@ -80,20 +80,20 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
 <div class="bar">
   <span id="status">Off. Sound starts when you switch it on.</span>
   <span class="cpu" id="cpu"></span>
-  <button id="reset" type="button" title="Forget your chords and sound, and start again from the factory settings">Factory reset</button>
+  <button id="reset" type="button" title="Forget your songs and settings, and start again from the factory settings">Factory reset</button>
 </div>
 
 <section class="help">
   <div>
     <h2>Buttons</h2>
     <ul>
-      <li><b>White keys</b> strum, <b>black keys</b> pick the chord.</li>
-      <li><b>ENV</b> held: minor chord. <b>LFO</b> held: 7th. Both: m7.</li>
-      <li><b>ARP</b> chord hold: the chord keeps playing after you let go.</li>
-      <li><b>PLAY</b> rhythm on / off. <b>REC</b> the chord sequence and its page: with the rhythm stopped, chord buttons write its steps; PLAY plays it. With REC held (shift-click it), the first eight chord buttons pick its track.</li>
-      <li><b>OCT−</b> / <b>OCT+</b> move the strings an octave.</li>
-      <li>Pages: <b>HOME</b> play (again: the melody), <b>SEQ</b> rhythm, <b>FX</b> sound, <b>SEL</b> chords (press a black key, then turn KNOB 1 and 2 to change it), <b>GLO</b> setup (three pages), <b>REC</b> the chord sequence (there OCT− / OCT+ give a step a melody, copy and paste it; OCT+ held takes it away; OCT− held records your own from the strings, OCT− again stops). <b>EDIT</b> steps through them.</li>
-      <li><b>SELECT</b> tempo, <b>ALGORITHM</b> rhythm, <b>PRESETS</b> chord set, <b>KNOB 1–4</b> the values on the screen. <b>SAVE</b> saves.</li>
+      <li>A song is four layers over a loop of two bars: drums, bass, chords and melody. <b>KNOB 1</b> picks the layer the keys play.</li>
+      <li><b>Black keys</b>: the drums, or on the chords layer the chords C, F, G, Am and Dm. <b>White keys</b>: the bass and the melody, in C major.</li>
+      <li><b>PLAY</b> the loop on and off. <b>REC</b> records into the layer as the loop goes round. <b>EDIT</b> undo; held, clears the layer.</li>
+      <li><b>OCT−</b> / <b>OCT+</b> edit step by step: they move a cursor (so does <b>ALGORITHM</b>), a key puts its note or drum there; <b>SEQ</b> leaves.</li>
+      <li><b>FX</b>, <b>SEL</b>, <b>ENV</b>, <b>LFO</b>: what the four knobs do (the layer; how it plays; the levels; tempo, swing, key and parts).</li>
+      <li><b>GLO</b> the song's other part (A or B). <b>ARP</b> the chords as an arpeggio; held with a black key, an effect while you hold it.</li>
+      <li><b>SELECT</b> the song's tempo, <b>PRESETS</b> the song. <b>HOME</b> goes to Jambox's chord harp; held, back to Capas.</li>
     </ul>
   </div>
   <div>
@@ -107,16 +107,15 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
   <div>
     <h2>Keyboard</h2>
     <ul>
-      <li>Strum keys (white) 1–8: <kbd>Q</kbd>–<kbd>I</kbd>, 9–16: <kbd>A</kbd>–<kbd>K</kbd>. Chord keys (black) 1–11: <kbd>1</kbd>–<kbd>0</kbd>, <kbd>-</kbd>.</li>
-      <li>Hold <kbd>Shift</kbd> (ENV) for a minor chord, <kbd>/</kbd> (LFO) for a 7th, both for an m7.</li>
-      <li><kbd>Space</kbd> PLAY, <kbd>Enter</kbd> REC (chord sequence), <kbd>Esc</kbd> HOME, <kbd>Z</kbd> / <kbd>X</kbd> OCT− / OCT+.</li>
+      <li>White keys 1–8: <kbd>Q</kbd>–<kbd>I</kbd>, 9–16: <kbd>A</kbd>–<kbd>K</kbd>. Black keys 1–11: <kbd>1</kbd>–<kbd>0</kbd>, <kbd>-</kbd>.</li>
+      <li><kbd>Space</kbd> PLAY, <kbd>Enter</kbd> REC, <kbd>Esc</kbd> HOME, <kbd>Z</kbd> / <kbd>X</kbd> OCT− / OCT+, <kbd>Shift</kbd> ENV, <kbd>/</kbd> LFO.</li>
       <li><kbd>↑</kbd> <kbd>↓</kbd> turn SELECT.</li>
     </ul>
   </div>
   <div>
     <h2>Saving</h2>
-    <p>SAVE keeps your chords and sound in this browser, as the FM-1 keeps them in its memory. Factory reset forgets them.
-      It is the firmware, not a recording: what you hear is Jambox FM-1 running, at the FM-1's 44.1 kHz.
+    <p>Your songs are kept in this browser as you go, as the FM-1 keeps them in its memory. Factory reset forgets them.
+      It is the firmware, not a recording: what you hear is Capas running, at the FM-1's 44.1 kHz.
       The idea of running FM-1 firmware in the browser comes from <a href="https://www.groove-os.com/">Groove OS</a>'s emulator.</p>
   </div>
 </section>
@@ -403,7 +402,7 @@ function saveStore(store) {
 
 // ---------------------------------------------------------------- switching on
 const status = document.getElementById("status"), cpu = document.getElementById("cpu");
-// the chord set editor (../editor/), open in another tab, can talk to this Jambox FM-1 as it would to a real one
+// the chord set editor (../editor/), open in another tab, can talk to this FM-1 as it would to a real one
 let editorLink = null;
 try {
   editorLink = new BroadcastChannel("fomni-editor");
@@ -432,7 +431,7 @@ async function switchOn() {
           if (m.fb) drawScreen(m.fb);
           drawLights(m.buttons, m.keys);
           window.omniLast = m;
-          if (m.load !== undefined) cpu.textContent = `Jambox FM-1 uses ${m.load}% of this computer's time`;
+          if (m.load !== undefined) cpu.textContent = `Capas uses ${m.load}% of this computer's time`;
           if (m.store) saveStore(m.store);
         } else if (m.type === "sysex" && editorLink) {
           editorLink.postMessage({ from: "fm1", data: m.data });
