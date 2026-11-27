@@ -23,6 +23,7 @@
  *   reboot                       re-run boot from the simulated flash (persistence test)
  */
 #define OM_HOST 1
+#define _POSIX_C_SOURCE 200809L   /* clock_gettime's CLOCK_MONOTONIC under -std=c99 on glibc */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
