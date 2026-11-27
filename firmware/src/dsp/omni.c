@@ -202,7 +202,7 @@ void om_voicing_inv(int root, int type, int inv, int transpose, int octave, uint
 /* ------------------------------------------------------------ commands --- */
 enum { C_SET, C_CHORD, C_GATE, C_STRUM, C_PLAY, C_PANIC, C_CLOCK, C_PLATE, C_VOICE, C_CVOICE, C_SEQ, C_SEQTRK, C_BASS,
        C_MEL, C_MELREC, C_DRUM, C_CLICK, C_BNOTE, C_BSOUND, C_KIT,
-       C_LCHORD, C_LMEL, C_LLEVEL, C_LSET };
+       C_LCHORD, C_LMEL, C_LLEVEL, C_LSET, C_LPART, C_LFX };
 #define QN 64u
 static uint32_t q[QN];
 static volatile uint32_t q_w, q_r;
@@ -237,11 +237,22 @@ void om_kit(int k) { post(C_KIT, k, 0); }
 const char *const OM_KIT_NAME[OM_NKIT] = {"Bateria", "Grave", "Aguda", "Juguete"};
 static const uint16_t KIT_RATE[OM_NKIT] = {4096, 3072, 5734, 8192};   /* Q12 */
 static uint16_t kit_rate = 4096;
-static const uint8_t *volatile lay_bass, *volatile lay_chord, *volatile lay_mel;
+static uint8_t *volatile lay_drum, *volatile lay_bass, *volatile lay_chord, *volatile lay_mel;
+static uint8_t *volatile lay_other, *volatile lay_partp;
 static volatile int lay_rh = -1;
+volatile uint8_t om_lay_next;
+static uint8_t lay_turns, lay_arp, lay_fx;
+static int8_t stut_at = -1;
+static uint8_t arp_held, arp_i, arp_v;            /* the arpeggio: a chord held, its next note, voice */
+static float fx_lpa = 1.0f, fx_lpl, fx_lpr, fx_eco, fx_dg = 1.0f;
 static float lay_cg = 1.0f, lay_mg = 1.1f;      /* om_lay_level */
-void om_layers(int rhythm, const uint8_t *bass, const uint8_t *chord, const uint8_t *mel)
+void om_lay_part(int now) { post(C_LPART, now, 0); }
+void om_lay_fx(int mask) { post(C_LFX, mask, 0); }
+void om_layers(int rhythm, uint8_t *drum, uint8_t *bass, uint8_t *chord, uint8_t *mel, uint8_t *other, uint8_t *part)
 {
+    lay_drum = drum;
+    lay_other = other;
+    lay_partp = part;
     lay_bass = bass;
     lay_chord = chord;
     lay_mel = mel;
@@ -275,6 +286,10 @@ static void lay_set(int l, int w, int v)
     float t;
     if (w == OM_LS_SWING) {
         lay_sw = (float)(v < 0 ? 0 : v > 10 ? 10 : v) * 0.03f;
+    } else if (w == OM_LS_ARP) {
+        lay_arp = (uint8_t)(v & 3);
+    } else if (w == OM_LS_TURNS) {
+        lay_turns = (uint8_t)(v != 0);
     } else if (w == OM_LS_TONE) {
         lay_tone = (int8_t)(v < -6 ? -6 : v > 5 ? 5 : v);
     } else if (w == OM_LS_OCT) {
@@ -1167,12 +1182,62 @@ static void lay_chord_play(int c)                /* the loop's chord, or the pla
     retune();
     for (i = 0; i < OM_NCHORD; i++)
         chord_n[i] = (uint8_t)(chord_n[i] + 12 * lay_oct[2]);
+    if (lay_arp && lay_on()) {                   /* a note a step, from do_step */
+        arp_held = 1;
+        arp_i = 0;
+        return;
+    }
     chord_cmd('T');
+}
+
+static void arp_note(void)                       /* the arpeggio's next note: the chord's, low to high, and the lowest up an octave */
+{
+    static const uint8_t PAT[3][6] = {{0, 1, 2, 3}, {3, 2, 1, 0}, {0, 1, 2, 3, 2, 1}};
+    uint8_t n[4], t;
+    int i, j, k;
+    cv_t *v;
+    for (i = 0; i < 3; i++)
+        n[i] = chord_n[i];
+    for (i = 1; i < 3; i++)
+        for (j = i; j > 0 && n[j] < n[j - 1]; j--)
+            t = n[j], n[j] = n[j - 1], n[j - 1] = t;
+    n[3] = (uint8_t)(n[0] + 12);
+    k = PAT[lay_arp - 1][arp_i % (lay_arp == 3 ? 6 : 4)];
+    arp_i++;
+    if (chv[arp_v].st != E_OFF && chv[arp_v].st != E_REL)
+        chv[arp_v].st = E_REL;
+    arp_v = (uint8_t)((arp_v + 1) % OM_NCHORD);
+    v = &chv[arp_v];
+    if (v->st != E_OFF)
+        midi(0x81, v->note, 0);
+    if (DXC)
+        dx_on(&dxc[arp_v], dx_patch(cvoice - OM_NCV), n[k], v->st == E_OFF);
+    v->note = n[k];
+    v->inc = note_inc(n[k]);
+    v->v = 1.0f;
+    v->st = E_DEC;
+    midi(0x91, n[k], 90);
+}
+
+static void lay_swap(void)                       /* the other part in, this one out */
+{
+    uint8_t *t[4] = {lay_drum, lay_bass, lay_chord, lay_mel}, x;
+    int l, i;
+    if (!lay_other || !lay_drum || !lay_chord || !lay_mel)
+        return;
+    for (l = 0; l < 4; l++)
+        for (i = 0; i < 32; i++) {
+            x = t[l][i];
+            t[l][i] = lay_other[32 * l + i];
+            lay_other[32 * l + i] = x;
+        }
+    *lay_partp ^= 1u;
 }
 
 static void lay_chord_off(void)
 {
     int i;
+    arp_held = 0;
     for (i = 0; i < OM_NCHORD; i++)
         if (chv[i].st != E_OFF && chv[i].st != E_REL) {
             chord_cmd('R');
@@ -1206,28 +1271,32 @@ static void do_step(void)
 {
     const om_rhythm_t *r = om_rhythm(rh);
     uint8_t d;
+    int ps;                                      /* the step played: the stutter's, or this one */
     if (step >= r->len)                          /* (one of the player's, made shorter as it plays) */
         step = 0;
-    d = r->drum[step];
+    ps = stut_at >= 0 && lay_on() ? (stut_at | (step & 1)) % r->len : step;
+    d = lay_on() && lay_drum ? lay_drum[ps & 31] : r->drum[ps];
     if (seq_drives() && step % r->beat == 0)
         seq_beat();
     drums_hit(d);
     if (lay_on() && !bass_live) {
-        uint8_t c = lay_bass[step & 31];
+        uint8_t c = lay_bass[ps & 31];
         if (c & 0x80u)
             bass_play(lay_note(c & 0x7F, 1));
         else if (!c)
             bass_off();
     }
     if (lay_on() && lay_chord && !chord_live) {
-        uint8_t c = lay_chord[step & 31];
+        uint8_t c = lay_chord[ps & 31];
         if (c & 0x80u)
             lay_chord_play(c & 0x7F);
         else if (!c)
             lay_chord_off();
     }
+    if (lay_on() && lay_arp && arp_held)
+        arp_note();
     if (lay_on() && lay_mel && !mel_live) {
-        uint8_t c = lay_mel[step & 31];
+        uint8_t c = lay_mel[ps & 31];
         if (c & 0x80u)
             pluck(MEL, lay_note(c & 0x7F, 3));
         else if (!c && str[MEL].on && !str[MEL].rel)
@@ -1251,6 +1320,9 @@ static void do_step(void)
     om_step = (uint8_t)step;
     if (++step >= r->len) {
         step = 0;
+        if (lay_on() && om_lay_next != lay_turns)   /* the other part, from the top */
+            lay_swap();
+        om_lay_next = 0;
         if (rh_next != rh) {                     /* a new rhythm starts on the bar */
             rh = rh_next;
             om_steps = om_rhythm(rh)->len;
@@ -1616,10 +1688,13 @@ static void drain(void)
             break;
         case C_LCHORD:
             chord_live = (uint8_t)(a != 0);
-            if (a > 0 && a < 128)
+            if (a > 0 && a < 128) {
                 lay_chord_play(a);
-            else
+                if (arp_held)
+                    arp_note();
+            } else {
                 lay_chord_off();
+            }
             break;
         case C_LMEL:
             mel_live = (uint8_t)(a != 0);
@@ -1627,6 +1702,21 @@ static void drain(void)
                 pluck(MEL, lay_on() ? lay_note(a, 3) : a);
             else
                 mel_let_go();
+            break;
+        case C_LPART:
+            if (a || !om_playing || !lay_on()) {
+                lay_swap();
+                om_lay_next = 0;
+            } else {
+                om_lay_next ^= 1u;
+            }
+            break;
+        case C_LFX:
+            if ((a & OM_FX_STUT) && !(lay_fx & OM_FX_STUT))
+                stut_at = (int8_t)((om_step + 1) & 30);
+            else if (!(a & OM_FX_STUT))
+                stut_at = -1;
+            lay_fx = (uint8_t)a;
             break;
         case C_LSET:
             lay_set(a & 3, a >> 2, b);
@@ -1918,7 +2008,8 @@ static void render_drums(uint32_t n)
     const float g = rvol * (1.0f / 32768.0f) * 0.7071f;
     const int lay = lay_on(), tb = lay && lay_bg[0] != 1.0f;
     const uint32_t rate = lay ? (uint32_t)((float)kit_rate * lay_drate) : kit_rate;
-    const float dk = lay ? lay_dk : 1.0f, es = lay ? lay_es[0] : 0.0f;
+    const float dk = lay ? lay_dk : 1.0f, es = lay ? lay_es[0] : 0.0f, dg0 = fx_dg,
+                dg1 = (fx_dg += ((lay_fx & OM_FX_NODRUM ? 0.0f : 1.0f) - fx_dg) * 0.5f), dgs = (dg1 - dg0) / (float)(n ? n : 1);
     for (i = 0; i < OM_NDRUM; i++) {
         drum_t *d = &drum[i];
         const int16_t *w = OM_DRUM[i];
@@ -1945,6 +2036,7 @@ static void render_drums(uint32_t n)
             }
             if (tb)
                 o = tilt(o, &tz_d[i], lay_bg[0]);
+            o *= dg0 + dgs * (float)j;
             mixl[j] += o;
             mixr[j] += o;
             send[j] += o * es;
@@ -1971,9 +2063,20 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
     render_drums(n);
     for (j = 0; j < n; j++) {
         float wl, wr, l, r;
-        reverb(send[j] * 0.5f, &wl, &wr);
-        l = (mixl[j] + wl) * 0.42f * gain;
-        r = (mixr[j] + wr) * 0.42f * gain;
+        fx_eco += ((lay_fx & OM_FX_ECO ? 1.0f : 0.0f) - fx_eco) * 0.0005f;
+        reverb((send[j] + (mixl[j] + mixr[j]) * fx_eco) * 0.5f, &wl, &wr);
+        l = mixl[j] + wl * (1.0f + fx_eco);
+        r = mixr[j] + wr * (1.0f + fx_eco);
+        fx_lpa += ((lay_fx & OM_FX_LOW ? 0.03f : 1.0f) - fx_lpa) * 0.0003f;   /* ~200 Hz, a sweep down or up */
+        if (fx_lpa < 0.999f) {
+            l = fx_lpl += fx_lpa * (l - fx_lpl);
+            r = fx_lpr += fx_lpa * (r - fx_lpr);
+        } else {
+            fx_lpl = l;
+            fx_lpr = r;
+        }
+        l *= 0.42f * gain;
+        r *= 0.42f * gain;
         out[2 * j] = (int32_t)(fm_tanhf(l) * 8300000.0f);
         out[2 * j + 1] = (int32_t)(fm_tanhf(r) * 8300000.0f);
     }
@@ -1992,7 +2095,7 @@ void om_render(int32_t *out, uint32_t n, uint32_t gain_q12)
         if (om_playing && !om_ext) {
             if (pulse_left <= 0.0f) {
                 clock_pulse();
-                pulse_left += step_len * (1.0f / 6.0f) *
+                pulse_left += step_len * (1.0f / 6.0f) * (lay_fx & OM_FX_SLOW ? 2.0f : 1.0f) *
                               (lay_sw > 0.0f && lay_on() ? (om_step & 1u ? 1.0f - lay_sw : 1.0f + lay_sw) : 1.0f);
             }
             if ((float)k > pulse_left)

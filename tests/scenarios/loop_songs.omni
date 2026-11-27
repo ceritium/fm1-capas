@@ -13,8 +13,8 @@ expect tempo 126
 spin PRESET 1
 expect lsong 1
 expect lp0 0
-expect tempo 126
-spin SELECT -26
+expect tempo 116
+spin SELECT -16
 expect tempo 100
 spin PRESET -1
 expect lsong 0

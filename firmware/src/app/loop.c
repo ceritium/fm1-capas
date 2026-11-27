@@ -21,7 +21,8 @@
 #define LP_NKEYS 16
 #define LP_NSONG 12
 #define SONG_MAGIC 0x53504143u          /* "CAPS" */
-#define SONG_FORMAT 4u                  /* 2: sounds, levels; 3: chords, melody; 4: how they play (older: as they come) */
+#define SONG_FORMAT 5u                  /* 2: sounds, levels; 3: chords, melody; 4: how they play; 5: two parts, the
+                                         * arpeggio (older: as they come) */
 enum { L_DRUMS, L_BASS, L_CHORDS, L_MELODY };
 /* the drums under the first five black keys: their bits in a rhythm (BD CL HH CY SD) */
 static const uint8_t LP_DRUM[LP_NPADS] = {0, 4, 2, 1, 3};
@@ -45,9 +46,13 @@ typedef struct {
     int8_t oct[LP_NLAYERS], bri[LP_NLAYERS], dur[LP_NLAYERS];   /* each layer's om_lay_set */
     uint8_t eco[LP_NLAYERS], swing, dvol;   /* dvol: the drums' level, 0xFF none yet (the one there was) */
     int8_t tone;
-    uint8_t rsv;
+    uint8_t arp;                        /* the chords: OM_LS_ARP */
+    uint8_t turns, part;                /* the parts take turns; the one in the tables above (0 A, 1 B) */
+    uint8_t rsv[2];
+    uint8_t pb[LP_NLAYERS][LP_STEPS];   /* the other part's tables (om_layers swaps them) */
 } song_t;
 #define SONG3_SIZE offsetof(song_t, oct)
+#define SONG4_SIZE offsetof(song_t, turns)
 static song_t song;                     /* the one shown: bank.s[bank.cur] while it changes */
 /* the object kept: the songs, and the one last shown. (Before, it was a song alone: loaded, it is the first) */
 static struct {
@@ -79,11 +84,13 @@ static struct {
     uint32_t rep_t;                     /* OCT held while editing: when the cursor last moved */
     int8_t copy_to;                     /* SAVE held, PRESET turned: the song to copy this one to */
     uint8_t page;                       /* what the knobs do: LP_P* (FX SEL ENV LFO) */
+    uint8_t fx;                         /* ARP held, black keys: the effects held (OM_FX_*) */
+    uint8_t undo_part[LP_UNDO];         /* the part each undo was taken from */
 } lp;
 enum { LP_PLAYER, LP_PSET, LP_PMIX, LP_PSONG };
 
 static int lp_rhythm(void) { return om_nrhythm() + LP_SLOT; }
-static uint32_t lp_step_ms(void) { return 15000u / (uint32_t)(proj.par[P_TEMPO] > 0 ? proj.par[P_TEMPO] : 120); }
+static uint32_t lp_step_ms(void) { return 15000u / (uint32_t)(song.tempo ? song.tempo : 120); }
 static int lp_note_of(int base, int key) { return base + 12 * (key / 7) + LP_MAJOR[key % 7]; }
 static int lp_base(int l) { return l == L_MELODY ? 60 : 36; }   /* the white keys' lowest: C4, C2 */
 static int lp_chord_of(int p) { return 1 + LP_CROOT[p] + 12 * LP_CTYPE[p]; }
@@ -138,7 +145,7 @@ static void song_play_new(song_t *s)       /* the layers as they come */
     s->swing = 0;
     s->tone = 0;
     s->dvol = 0xFFu;
-    s->rsv = 0;
+    s->arp = 0;
 }
 
 static int song_ok(void)                    /* (an older song was loaded over zeros) */
@@ -157,10 +164,15 @@ static int song_ok(void)                    /* (an older song was loaded over ze
     }
     if (song.format < 4u)
         song_play_new(&song);
+    if (song.format < 5u) {
+        song.turns = song.part = 0;
+        memset(song.pb, 0, sizeof song.pb);
+    }
     song.format = SONG_FORMAT;
     if (song.kit >= OM_NKIT || song.bsound >= OM_NBASS || song.bvol > 100u || song.csound > OM_NFX ||
         song.msound > OM_NFX || song.cvol > 100u || song.mvol > 100u || song.swing > 10u ||
-        (song.dvol > 100u && song.dvol != 0xFFu) || song.tone < -6 || song.tone > 5)
+        (song.dvol > 100u && song.dvol != 0xFFu) || song.tone < -6 || song.tone > 5 || song.arp > 3u ||
+        song.turns > 1u || song.part > 1u)
         return 0;
     for (i = 0; i < LP_NLAYERS; i++)
         if (song.oct[i] < (i ? -2 : -6) || song.oct[i] > (i ? 2 : 6) || song.bri[i] < -5 || song.bri[i] > 5 ||
@@ -168,7 +180,9 @@ static int song_ok(void)                    /* (an older song was loaded over ze
             return 0;
     for (i = 0; i < (int)LP_STEPS; i++)
         if (song.drum[i] > 31u || (song.bass[i] & 0x7Fu) > 108u || (song.mel[i] & 0x7Fu) > 108u ||
-            (song.chord[i] & 0x7Fu) > 12u * CH_NTYPES)
+            (song.chord[i] & 0x7Fu) > 12u * CH_NTYPES || song.pb[L_DRUMS][i] > 31u ||
+            (song.pb[L_BASS][i] & 0x7Fu) > 108u || (song.pb[L_MELODY][i] & 0x7Fu) > 108u ||
+            (song.pb[L_CHORDS][i] & 0x7Fu) > 12u * CH_NTYPES)
             return 0;
     return 1;
 }
@@ -187,7 +201,8 @@ static int song_empty(const song_t *s)
 {
     int i;
     for (i = 0; i < (int)LP_STEPS; i++)
-        if (s->drum[i] | s->bass[i] | s->chord[i] | s->mel[i])
+        if (s->drum[i] | s->bass[i] | s->chord[i] | s->mel[i] | s->pb[0][i] | s->pb[1][i] | s->pb[2][i] |
+            s->pb[3][i])
             return 0;
     return 1;
 }
@@ -200,12 +215,14 @@ static void lp_init(void)                   /* boot: the songs from flash, or em
     lp.copy_to = -1;
     memset(&bank, 0, sizeof bank);
     n = plat_store_load(OBJ_SONG, &bank, sizeof bank);
-    if (n == (int)(LP_NSONG * SONG3_SIZE + 4u)) {   /* songs of format 3, shorter: spread out */
-        uint8_t *b = (uint8_t *)&bank, cur = b[LP_NSONG * SONG3_SIZE];
+    if (n == (int)(LP_NSONG * SONG3_SIZE + 4u) || n == (int)(LP_NSONG * SONG4_SIZE + 4u)) {
+        /* songs of format 3 or 4, shorter: spread out */
+        uint32_t sz = (uint32_t)(n - 4) / LP_NSONG;
+        uint8_t *b = (uint8_t *)&bank, cur = b[LP_NSONG * sz];
         int j;
         for (i = LP_NSONG - 1; i > 0; i--)  /* (no memmove here) backwards: the copy is further on */
-            for (j = (int)SONG3_SIZE - 1; j >= 0; j--)
-                ((uint8_t *)&bank.s[i])[j] = b[i * SONG3_SIZE + (uint32_t)j];
+            for (j = (int)sz - 1; j >= 0; j--)
+                ((uint8_t *)&bank.s[i])[j] = b[(uint32_t)i * sz + (uint32_t)j];
         bank.cur = cur;
     } else if (n > 0 && n <= (int)SONG3_SIZE) {     /* a song alone */
         memset((uint8_t *)&bank + SONG3_SIZE, 0, sizeof bank - SONG3_SIZE);
@@ -219,7 +236,7 @@ static void lp_init(void)                   /* boot: the songs from flash, or em
         bank.s[i] = song;
     }
     song = bank.s[bank.cur];
-    om_layers(lp_rhythm(), song.bass, song.chord, song.mel);
+    om_layers(lp_rhythm(), song.drum, song.bass, song.chord, song.mel, song.pb[0], &song.part);
 }
 
 /* the song's sounds while the page is shown; Jambox's own on its pages */
@@ -227,11 +244,9 @@ static void lp_sounds(int on)
 {
     if (on && !song.tempo)                  /* a new song: the tempo there was */
         song.tempo = (uint8_t)proj.par[P_TEMPO];
-    if (on && song.tempo != proj.par[P_TEMPO]) {
-        proj.par[P_TEMPO] = song.tempo;
-        om_set(P_TEMPO, song.tempo);
-        mark_dirty();
-    }
+    om_set(P_TEMPO, on ? song.tempo : proj.par[P_TEMPO]);   /* (Jambox's own kept) */
+    if (!on && lp.fx)
+        om_lay_fx(lp.fx = 0);
     om_kit(on ? song.kit : 0);
     om_bass_sound(on ? song.bsound : 0);
     om_bass(on ? song.bvol : proj.bass + 50);
@@ -252,6 +267,8 @@ static void lp_sounds(int on)
         }
         om_lay_set(0, OM_LS_SWING, song.swing);
         om_lay_set(0, OM_LS_TONE, song.tone);
+        om_lay_set(0, OM_LS_ARP, song.arp);
+        om_lay_set(0, OM_LS_TURNS, song.turns);
     }
 }
 
@@ -279,6 +296,10 @@ static int lp_knob_get(int k)
         return song.swing;
     if (k == K_TONE)
         return song.tone;
+    if (k == K_TEMPO)
+        return song.tempo;
+    if (k == K_TURNS)
+        return song.turns;
     return lp.layer == L_BASS ? song.bsound : lp.layer == L_CHORDS ? song.csound : lp.layer == L_MELODY ? song.msound :
            song.kit;
 }
@@ -286,8 +307,13 @@ static int lp_knob_get(int k)
 static void lp_knob_range(int k, int *lo, int *hi)
 {
     *lo = 0;
-    if (k == K_LAYER)
-        *hi = LP_NLAYERS - 1;
+    if (k == K_TEMPO) {
+        *lo = om_param_info(P_TEMPO)->lo;
+        *hi = om_param_info(P_TEMPO)->hi;
+        return;
+    }
+    if (k == K_LAYER || k == K_TURNS)
+        *hi = k == K_TURNS ? 1 : LP_NLAYERS - 1;
     else if (k == K_LVOL || k >= K_MIX)
         *hi = k == K_SWING ? 10 : k == K_TONE ? 5 : 100;
     else if (k == K_LOCT)
@@ -309,6 +335,8 @@ static const char *lp_knob_text(int k, int v)   /* 0: the number */
         return LP_LAYER[v];
     if (k == K_TONE)                            /* the key the song is in */
         return LP_ROOT[(v + 12) % 12];
+    if (k == K_TURNS)
+        return v ? "Si" : "No";
     if (k >= K_LOCT && k <= K_LDUR) {
         b[0] = v < 0 ? '-' : '+';
         itoa_u((uint32_t)(v < 0 ? -v : v), b + 1);
@@ -326,7 +354,7 @@ static const char *lp_knob_text(int k, int v)   /* 0: the number */
 static const char *lp_knob_name(int k)
 {
     static const char *const N[] = {"Capa", "Volumen", "Sonido", "Octava", "Brillo", "Duracion", "Eco",
-                                    "Ritmo", "Bajo", "Acordes", "Melodia", "Swing", "Tono"};
+                                    "Ritmo", "Bajo", "Acordes", "Melodia", "Swing", "Tono", "Tempo", "A y B"};
     return k == K_LOCT && lp.layer == L_DRUMS ? "Afinar" : N[k - K_LAYER];
 }
 
@@ -359,6 +387,10 @@ static void lp_knob_set(int k, int v)
         om_lay_set(0, OM_LS_SWING, song.swing = (uint8_t)v);
     } else if (k == K_TONE) {
         om_lay_set(0, OM_LS_TONE, song.tone = (int8_t)v);
+    } else if (k == K_TEMPO) {
+        om_set(P_TEMPO, song.tempo = (uint8_t)v);
+    } else if (k == K_TURNS) {
+        om_lay_set(0, OM_LS_TURNS, song.turns = (uint8_t)v);
     } else if (lp.layer == L_BASS) {
         om_bass_sound(song.bsound = (uint8_t)v);
     } else if (lp.layer == L_CHORDS) {
@@ -369,6 +401,51 @@ static void lp_knob_set(int k, int v)
         om_kit(song.kit = (uint8_t)v);
     }
     lp.dirty = 1;
+}
+
+static void lp_release(void);
+static void lp_part(void)                   /* GLO: the other part (at the loop's top, if it plays) */
+{
+    static const char *const N[2] = {"PARTE A", "PARTE B"};
+    int wait = om_playing && !om_lay_next;  /* (as it will be: the engine takes it in a moment) */
+    om_lay_part(0);
+    if (!om_playing)
+        say(N[!song.part], 0);
+    else
+        say(wait ? "LUEGO:" : "SIGUE:", N[wait ? !song.part : song.part]);
+}
+
+static void lp_part_copy(void)              /* SAVE held, GLO: this part into the other */
+{
+    int l;
+    lp_release();
+    for (l = 0; l < LP_NLAYERS; l++)
+        memcpy(song.pb[l], LP_TAB[l], LP_STEPS);
+    lp.dirty = 1;
+    say(song.part ? "B COPIADA" : "A COPIADA", song.part ? "EN LA A" : "EN LA B");
+}
+
+static void lp_arp(void)                    /* ARP: the chords as an arpeggio, or not */
+{
+    static const char *const N[4] = {"NO", "SUBE", "BAJA", "SUBE Y BAJA"};
+    song.arp = (uint8_t)((song.arp + 1u) % 4u);
+    om_lay_set(0, OM_LS_ARP, song.arp);
+    lp.dirty = 1;
+    say("ARPEGIO:", N[song.arp]);
+}
+
+static void lp_fx(int p, int down)          /* ARP held, a black key: an effect while it is */
+{
+    static const char *const N[LP_NPADS] = {"TARTAMUDEO", "BAJO EL AGUA", "LENTO", "ECO", "SIN RITMO"};
+    if (p >= LP_NPADS)
+        return;
+    if (down)
+        lp.fx |= (uint8_t)(1u << p);
+    else
+        lp.fx &= (uint8_t)~(1u << p);
+    om_lay_fx(lp.fx);
+    if (down)
+        say(N[p], 0);
 }
 
 static void lp_page(int p)                  /* FX SEL ENV LFO: what the knobs do */
@@ -383,14 +460,6 @@ static void lp_save(void)
     bank.s[bank.cur] = song;
     if (lp.dirty && plat_store_save(OBJ_SONG, &bank, sizeof bank) == 0)
         lp.dirty = 0;
-}
-
-static void lp_tempo(void)                  /* SELECT turned: the song's tempo */
-{
-    if (song.tempo != proj.par[P_TEMPO]) {
-        song.tempo = (uint8_t)proj.par[P_TEMPO];
-        lp.dirty = 1;
-    }
 }
 
 static void lp_enter(void)                  /* the loop playing as the rhythm */
@@ -416,6 +485,7 @@ static void lp_touch(void)
     lp.top = (uint8_t)((lp.top + 1u) % LP_UNDO);
     for (l = 0; l < LP_NLAYERS; l++)
         memcpy(lp.undo[lp.top][l], LP_TAB[l], LP_STEPS);
+    lp.undo_part[lp.top] = song.part;
     if (lp.nundo < LP_UNDO)
         lp.nundo++;
 }
@@ -453,8 +523,8 @@ static void lp_undo(void)
         say("NADA QUE", "DESHACER");
         return;
     }
-    for (l = 0; l < LP_NLAYERS; l++)
-        memcpy(LP_TAB[l], lp.undo[lp.top][l], LP_STEPS);
+    for (l = 0; l < LP_NLAYERS; l++)       /* (the part it was taken from: maybe the other one now) */
+        memcpy(lp.undo_part[lp.top] == song.part ? LP_TAB[l] : song.pb[l], lp.undo[lp.top][l], LP_STEPS);
     lp.top = (uint8_t)((lp.top + LP_UNDO - 1u) % LP_UNDO);
     lp.nundo--;
     lp.added = 0;
@@ -718,6 +788,8 @@ static void lp_song(int i)                  /* another song: shown, and played i
     if (lp.rec)
         lp_rec_off();
     lp_release();
+    if (om_lay_next)                        /* (a part change waiting: not for this one) */
+        om_lay_part(0);
     bank.s[bank.cur] = song;
     bank.cur = (uint8_t)i;
     song = bank.s[i];

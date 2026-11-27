@@ -23,8 +23,8 @@ static const char *const VIEW_NAME[NVIEWS] = {"Play", "Rhythm", "Sound", "Chords
 enum { K_PADROOT = 100, K_PADTYPE, K_LEDS, K_PLATE, K_DARK, K_VOICE, K_CVOICE, K_SHIFT, K_SYNC,
        K_SQSTEP, K_SQROOT, K_SQTYPE, K_SQBEATS, K_PADINV, K_BASS, K_LOAD, K_MEL, K_MDEN, K_MSEED, K_MREP, K_MRECM,
        K_LAYER, K_LVOL, K_LSND, K_LOCT, K_LBRI, K_LDUR, K_LECO, K_MIX, K_MIX1, K_MIX2, K_MIX3, K_SWING, K_TONE,
-       K_NONE };                                 /* (K_LAYER .. K_TONE: Capas's, loop.c) */
-#define K_LLAST K_TONE
+       K_TEMPO, K_TURNS, K_NONE };               /* (K_LAYER .. K_TURNS: Capas's, loop.c) */
+#define K_LLAST K_TURNS
 static const uint8_t VIEW_KNOB[NVIEWS][4] = {
     {K_VOICE, K_CVOICE, P_SUSTAIN, P_CHORD},
     {P_RHYTHM, P_TEMPO, P_RHYVOL, P_ABC},
@@ -123,7 +123,7 @@ static const uint8_t LP_PAGE_KNOB[4][4] = {      /* Capas's pages: lp.page */
     {K_LAYER, K_LVOL, K_LSND, P_REVERB},
     {K_LOCT, K_LBRI, K_LDUR, K_LECO},
     {K_MIX, K_MIX1, K_MIX2, K_MIX3},
-    {P_TEMPO, K_SWING, K_TONE, P_REVERB},
+    {K_TEMPO, K_SWING, K_TONE, K_TURNS},
 };
 static int view_knob(int i) { return ui.view == V_LOOP ? LP_PAGE_KNOB[lp.page][i] : VIEW_KNOB[ui.view][i]; }
 
@@ -394,8 +394,6 @@ static void knob_set(int k, int v)
     if (k < P_NPARAMS) {
         proj.par[k] = (int16_t)v;
         om_set(k, v);
-        if (k == P_TEMPO && ui.view == V_LOOP)
-            lp_tempo();
     } else if (k == K_PADROOT || k == K_PADTYPE || k == K_PADINV) {
         if (k == K_PADROOT)
             proj.pad_root[proj.set][ui.pad_sel] = (uint8_t)v;
@@ -687,9 +685,14 @@ static void pad_down(int p)
     uint32_t b = ui.btn;
     int type = proj.pad_type[proj.set][p];
     int mods = (b >> B_ENV & 1u) | (b >> B_LFO & 1u) << 1;
-    if (ui.view == V_LOOP) {                     /* the loop's page: the drums, or the chords */
+    if (ui.view == V_LOOP) {                     /* the loop's page: the drums, or the chords; ARP held: effects */
         ui.npads_down++;
-        lp_pad(p, 1);
+        if (b >> B_ARP & 1u) {
+            ui.btn_used |= 1u << B_ARP;
+            lp_fx(p, 1);
+        } else {
+            lp_pad(p, 1);
+        }
         return;
     }
     if (b >> B_REC & 1u) {                       /* REC held: the sequence's track */
@@ -733,7 +736,10 @@ static void pad_up(int p)
     if (ui.npads_down)
         ui.npads_down--;
     if (ui.view == V_LOOP) {
-        lp_pad(p, 0);
+        if (lp.fx >> p & 1u)
+            lp_fx(p, 0);
+        else
+            lp_pad(p, 0);
         return;
     }
     if (ui.npads_down || proj.hold)
@@ -788,7 +794,12 @@ static void button(int b)
     case B_SEQ: ui.view == V_LOOP ? lp_edit_on(!lp.edit) : set_view(V_RHYTHM); break;
     case B_FX: if (ui.view != V_LOOP) set_view(V_SOUND); break;   /* (on Capas's page, free for now) */
     case B_SEL: if (ui.view != V_LOOP) set_view(V_PADS); break;
-    case B_GLO: set_view(ui.view == V_SETUP ? V_SETUP2 : ui.view == V_SETUP2 ? V_SETUP3 : V_SETUP); break;
+    case B_GLO:
+        if (ui.view == V_LOOP) {
+            lp_part();
+            break;
+        }
+        set_view(ui.view == V_SETUP ? V_SETUP2 : ui.view == V_SETUP2 ? V_SETUP3 : V_SETUP); break;
     case B_EDIT:
         if (ui.view == V_LOOP)
             lp_undo();
@@ -830,6 +841,10 @@ static void button(int b)
         mark_dirty();
         break;
     case B_ARP:
+        if (ui.view == V_LOOP) {
+            lp_arp();
+            break;
+        }
         proj.hold = (uint8_t)!proj.hold;
         if (!proj.hold && !ui.npads_down && ui.pad != -1 && !(ui.pad == -2 && kb_any())) {
             om_gate(0);
@@ -980,6 +995,10 @@ static void input(void)
             continue;
         if (btn & m) {
             ui.btn_used &= ~m;
+            if (ui.view == V_LOOP && i == B_GLO && (btn >> B_SAVE & 1u)) {
+                ui.btn_used |= m | 1u << B_SAVE;
+                lp_part_copy();
+            }
             if (ui.view == V_LOOP && (i == B_FX || i == B_SEL || i == B_ENV || i == B_LFO)) {
                 ui.btn_used |= m;
                 lp_page(i == B_FX ? LP_PLAYER : i == B_SEL ? LP_PSET : i == B_ENV ? LP_PMIX : LP_PSONG);
@@ -1050,9 +1069,7 @@ static void input(void)
     seq_follow();
     rec_follow();
     if ((e = plat_enc(EN_SELECT)) != 0) {
-        turn(EN_SELECT, P_TEMPO, e);
-        if (ui.view == V_LOOP)
-            lp_tempo();
+        turn(EN_SELECT, ui.view == V_LOOP ? K_TEMPO : P_TEMPO, e);   /* (Capas: the song's)*/
     }
     if ((e = plat_enc(EN_ALGO)) != 0 && ui.view == V_LOOP && lp.edit)   /* there the rhythm is the loop: */
         while (e)                                                       /* ALGORITHM moves the edit cursor */
@@ -1116,7 +1133,9 @@ static void draw_header(void)
                                                        ui.dirty << 4 | (uint32_t)msg << 5 | proj.seq_on << 6 | proj.seq_trk << 8 |
                                                        om_seq_trk << 12),
                       (uint32_t)proj.par[P_RHYTHM] << 8 | (uint32_t)proj.par[P_TEMPO] | (uint32_t)om_ext << 20 |
-                          (uint32_t)om_rec << 21 | (uint32_t)bank.cur << 22);
+                          (uint32_t)om_rec << 21 | (uint32_t)bank.cur << 22 | (uint32_t)song.part << 27 |
+                          (uint32_t)om_lay_next << 28);
+    h = hash(h, song.tempo);
     if (om_rec)
         h = hash(h, om_rec_pos | (uint32_t)om_rec_len << 8 | (uint32_t)om_rec_beat << 16);
     if (msg)
@@ -1141,15 +1160,21 @@ static void draw_header(void)
                 t[2] = 'T';
                 t[3] = 0;
             } else {
-                itoa_u((uint32_t)proj.par[P_TEMPO], t);
+                itoa_u(ui.view == V_LOOP ? song.tempo : (uint32_t)proj.par[P_TEMPO], t);
             }
             x -= text_w(&FONT_S, t);
             cv_text(x, 6, &FONT_S, t, om_playing ? K_TEXT : K_DIM);
             if (!om_rec) {                        /* (recording: its tags in the room) */
-                char sn[12] = "Cancion ";
+                char sn[16] = "Cancion ";
                 const char *n = om_rhythm(proj.par[P_RHYTHM])->name;
-                if (ui.view == V_LOOP) {          /* Capas: the song */
-                    itoa_u(bank.cur + 1u, sn + 8);
+                if (ui.view == V_LOOP) {          /* Capas: the song, its part */
+                    char *e = sn + 8;
+                    itoa_u(bank.cur + 1u, e);
+                    while (*e)
+                        e++;
+                    e[0] = ' ';
+                    e[1] = (char)('A' + song.part);
+                    e[2] = 0;
                     n = sn;
                 }
                 x -= 8 + text_w(&FONT_S, n);
@@ -1532,7 +1557,11 @@ static void leds(void)
                 k |= 1u << WHITE_K[i];
     }
     if (ui.view == V_LOOP) {                     /* REC: blinking while it counts in, on while it records */
-        b &= ~(1u << B_REC | 1u << B_ARP | 1u << B_FX | 1u << B_SEL | 1u << B_ENV | 1u << B_LFO);
+        b &= ~(1u << B_REC | 1u << B_ARP | 1u << B_FX | 1u << B_SEL | 1u << B_ENV | 1u << B_LFO | 1u << B_GLO);
+        if (song.arp || lp.fx)
+            b |= 1u << B_ARP;
+        if (om_lay_next ? (ui.frame / 4u) & 1u : song.part)   /* B: lit; waiting for the top: blinking */
+            b |= 1u << B_GLO;
         b |= 1u << (lp.page == LP_PLAYER ? B_FX : lp.page == LP_PSET ? B_SEL : lp.page == LP_PMIX ? B_ENV : B_LFO);
         if (lp.rec == 2 || (lp.rec == 1 && (ui.frame / 4u) & 1u))
             b |= 1u << B_REC;

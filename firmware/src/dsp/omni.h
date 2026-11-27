@@ -150,19 +150,28 @@ void om_strum(int string);                     /* pluck string 0..15 */
 void om_play(int on);                          /* the rhythm: start (from its first step) / stop */
 void om_drum(int bits);                        /* hit these drums now (bits as a rhythm's: BD CL HH CY SD) */
 void om_click(int on);                         /* a tick on each beat while the rhythm runs, higher on the bar's first */
-/* a loop's bass, chord and melody, played while the rhythm is `rhythm`: a step each, 0 silence, 0x80 | n n starts,
- * n it goes on. n: the bass's and the melody's MIDI note; the chord's 1 + root + 12 * type (CH_*), as the OM lays
- * it. The melody plays on its string (MEL), the chord in the chord's voice. The app's tables, read as each step
- * begins */
-void om_layers(int rhythm, const uint8_t *bass, const uint8_t *chord, const uint8_t *mel);
+/* a loop's drums, bass, chord and melody, played while the rhythm is `rhythm`: a step each. The drums: their bits
+ * (as a rhythm's); the others 0 silence, 0x80 | n n starts, n it goes on. n: the bass's and the melody's MIDI note;
+ * the chord's 1 + root + 12 * type (CH_*), as the OM lays it. The melody plays on its string (MEL), the chord in
+ * the chord's voice. The app's tables, read as each step begins. `other`: the other part's four, one after the
+ * other; changing part (om_lay_part, or by turns) swaps them with these, and flips *part */
+void om_layers(int rhythm, uint8_t *drum, uint8_t *bass, uint8_t *chord, uint8_t *mel, uint8_t *other, uint8_t *part);
+void om_lay_part(int now);                     /* the other part: now, or (the loop playing) at its top; again: not */
+extern volatile uint8_t om_lay_next;           /* a part change waiting for the top */
+/* while held: OM_FX_STUT the last two steps over and over, OM_FX_LOW all under a low pass, OM_FX_SLOW the steps
+ * twice as long, OM_FX_ECO all into the reverb, OM_FX_NODRUM the drums silent */
+enum { OM_FX_STUT = 1, OM_FX_LOW = 2, OM_FX_SLOW = 4, OM_FX_ECO = 8, OM_FX_NODRUM = 16 };
+void om_lay_fx(int mask);
 void om_lay_chord(int c);                      /* the chord now (as in the table), 0 let go; meanwhile the table's waits */
 void om_lay_mel(int note);                     /* the melody now, 0 let go: the same */
 void om_lay_level(int which, int level);       /* the loop's chord (0), melody (1): 0 none .. 50 as it comes .. 100 twice */
 /* how the loop's layers (0 drums, 1 bass, 2 chord, 3 melody) play: OM_LS_OCT octaves up or down (the drums:
  * semitones), OM_LS_BRI darker (-5) .. brighter (5), OM_LS_DUR shorter (-5: dying away as held) .. longer (5: a
  * slow release), OM_LS_ECO the reverb 0 .. 10 (5 as it comes; the drums' none). And, the layer ignored, the
- * song's OM_LS_SWING 0 .. 10 and OM_LS_TONE, semitones -6 .. 5. 0: as it comes */
-enum { OM_LS_OCT, OM_LS_BRI, OM_LS_DUR, OM_LS_ECO, OM_LS_SWING, OM_LS_TONE };
+ * song's OM_LS_SWING 0 .. 10, OM_LS_TONE, semitones -6 .. 5, OM_LS_ARP the chord as an arpeggio (0 no, 1 up,
+ * 2 down, 3 up and down: a note a step) and OM_LS_TURNS (1: the parts take turns, a time round each). 0: as it
+ * comes */
+enum { OM_LS_OCT, OM_LS_BRI, OM_LS_DUR, OM_LS_ECO, OM_LS_SWING, OM_LS_TONE, OM_LS_ARP, OM_LS_TURNS };
 void om_lay_set(int layer, int what, int value);
 void om_bass_note(int note);                   /* the bass now: note (MIDI) held, 0 let go. Meanwhile the loop's waits */
 #define OM_NBASS 8                             /* the bass's sounds: Jambox's own, then DX7 patches */

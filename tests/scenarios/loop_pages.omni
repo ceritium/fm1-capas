@@ -38,6 +38,7 @@ expect melnote 74
 key w0 up
 spin K1 4
 expect tempo 120
+expect jtempo 116
 # ENV: the levels, the drums' its own
 tap ENV
 expect lpage 2
@@ -100,7 +101,7 @@ key b0 up
 tap SEQ
 expect lp0 1
 wait 5000
-oldsongs
+oldsongs 3
 reboot
 wait 200
 expect lp0 1

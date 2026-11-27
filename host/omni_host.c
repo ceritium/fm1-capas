@@ -457,8 +457,20 @@ static int expect(const char *what, const char *val)
         got = song.kit;
     else if (!strcmp(what, "lsong"))             /* the song shown, 0.. */
         got = bank.cur;
-    else if (!strcmp(what, "tempo"))
+    else if (!strcmp(what, "tempo"))             /* (Capas's page: the song's) */
+        got = ui.view == V_LOOP ? song.tempo : proj.par[P_TEMPO];
+    else if (!strcmp(what, "jtempo"))            /* Jambox's */
         got = proj.par[P_TEMPO];
+    else if (!strcmp(what, "lpart"))             /* the part in the tables, a change waiting, the arpeggio, effects */
+        got = song.part;
+    else if (!strcmp(what, "lpnext"))
+        got = om_lay_next;
+    else if (!strcmp(what, "larp"))
+        got = song.arp;
+    else if (!strcmp(what, "lfx"))
+        got = lp.fx;
+    else if (!strncmp(what, "lpb", 3))           /* the other part's drums at step N */
+        got = song.pb[0][atoi(what + 3) % (int)LP_STEPS];
     else if (!strcmp(what, "lpedit"))            /* editing step by step, and the cursor */
         got = lp.edit;
     else if (!strcmp(what, "lpcur"))
@@ -659,15 +671,15 @@ int main(int argc, char **argv)
             printf("\n");
         } else if (!strcmp(cmd, "expect"))
             fails += expect(a, b);
-        else if (!strcmp(cmd, "oldsongs")) {       /* the songs kept as Capas 0.1.6 kept them (format 3) */
+        else if (!strcmp(cmd, "oldsongs")) {       /* the songs kept as Capas 0.1.6 (format 3) or 0.1.7 (4) did */
             uint8_t *o = (uint8_t *)store[OBJ_SONG];
-            uint32_t i, f = 3;
+            uint32_t i, f = (uint32_t)atoi(a), sz = f == 3 ? SONG3_SIZE : SONG4_SIZE;
             for (i = 0; i < LP_NSONG; i++) {
-                memmove(o + i * SONG3_SIZE, o + i * sizeof(song_t), SONG3_SIZE);
-                memcpy(o + i * SONG3_SIZE + 4, &f, 4);
+                memmove(o + i * sz, o + i * sizeof(song_t), sz);
+                memcpy(o + i * sz + 4, &f, 4);
             }
-            o[LP_NSONG * SONG3_SIZE] = bank.cur;
-            store_len[OBJ_SONG] = (int)(LP_NSONG * SONG3_SIZE + 4u);
+            o[LP_NSONG * sz] = bank.cur;
+            store_len[OBJ_SONG] = (int)(LP_NSONG * sz + 4u);
         } else if (!strcmp(cmd, "reboot")) {
             memset(&proj, 0, sizeof proj);
             boot();
