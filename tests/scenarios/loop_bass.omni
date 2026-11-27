@@ -52,8 +52,6 @@ expect lb8 0
 # the knobs: KNOB 1 the layer, KNOB 2 its level, KNOB 3 its sound; kept with the song
 spin K1 1
 expect lplayer 1
-spin K1 1
-expect lplayer 1
 spin K3 3
 expect lbsound 3
 spin K2 -20

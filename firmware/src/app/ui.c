@@ -676,9 +676,9 @@ static void pad_down(int p)
     uint32_t b = ui.btn;
     int type = proj.pad_type[proj.set][p];
     int mods = (b >> B_ENV & 1u) | (b >> B_LFO & 1u) << 1;
-    if (ui.view == V_LOOP) {                     /* the loop's page: the drums */
+    if (ui.view == V_LOOP) {                     /* the loop's page: the drums, or the chords */
         ui.npads_down++;
-        lp_pad(p);
+        lp_pad(p, 1);
         return;
     }
     if (b >> B_REC & 1u) {                       /* REC held: the sequence's track */
@@ -721,8 +721,10 @@ static void pad_up(int p)
 {
     if (ui.npads_down)
         ui.npads_down--;
-    if (ui.view == V_LOOP)
+    if (ui.view == V_LOOP) {
+        lp_pad(p, 0);
         return;
+    }
     if (ui.npads_down || proj.hold)
         return;
     if (ui.pad == p || ui.pad >= 0) {
@@ -753,12 +755,19 @@ static void set_select(int s)
 /* ------------------------------------------------------------ buttons --- */
 static void set_view(int v)
 {
-    if (ui.view == V_LOOP && v != V_LOOP && lp.rec)
-        lp_rec_off();
+    int prev = ui.view;
+    if (ui.view == V_LOOP && v != V_LOOP) {
+        if (lp.rec)
+            lp_rec_off();
+        lp_release();
+        lp_sounds(0);
+    }
     ui.view = (uint8_t)v;
     ui.touched = -1;
-    if (v == V_LOOP)
+    if (v == V_LOOP && prev != V_LOOP) {
         lp_enter();
+        lp_sounds(1);
+    }
 }
 
 static void button(int b)
@@ -1499,13 +1508,13 @@ static void leds(void)
         b |= 1u << LP_LAYER_BTN[lp.layer];
         if (lp.edit)
             b |= 1u << B_SEQ | 1u << B_OCTDN | 1u << B_OCTUP;
-        if (lp.layer == L_BASS && proj.leds)
+        if ((lp.layer == L_BASS || lp.layer == L_MELODY) && proj.leds)
             for (i = 0; i < OM_NSTR; i++)
                 if (!(ui.keys >> WHITE_K[i] & 1u))
                     k |= 1u << WHITE_K[i];
-        for (i = 0; i < LP_NPADS; i++)          /* the drums' keys lit, going dark as they sound */
-            if (proj.leds && !lp_glows((int)i))
-                k |= 1u << BLACK_K[i];
+        for (i = 0; i < LP_NPADS; i++)          /* the drums' keys lit, going dark as they sound (the chords': */
+            if (proj.leds && (lp.layer == L_CHORDS ? !(ui.keys >> BLACK_K[i] & 1u) : !lp_glows((int)i)))
+                k |= 1u << BLACK_K[i];          /* as they are held) */
     }
     plat_glow(proj.leds == 1);
     plat_leds(b, k);

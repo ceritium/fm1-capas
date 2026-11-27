@@ -1,0 +1,96 @@
+# Capas, the chords and the melody: ENV, chords on the black keys; LFO, notes on the white keys; recorded to the steps
+wait 200
+tap ENV
+expect lplayer 2
+tap REC
+wait 2009
+key b0 down
+wait 1034
+key b0 up
+key b1 down
+wait 1034
+key b1 up
+key b2 down
+wait 1034
+key b2 up
+key b3 down
+wait 1000
+expect chord_level >0
+key b3 up
+wait 30
+expect lc0 129
+expect lc1 1
+expect lc7 1
+expect lc8 134
+expect lc16 136
+expect lc23 8
+expect lc24 150
+expect lc31 22
+expect lp0 0
+wait 600
+expect chord_level >0
+# the melody, while it plays on
+tap LFO
+expect lplayer 3
+wait 3468
+key w0 down
+wait 250
+key w0 up
+wait 270
+key w4 down
+wait 100
+expect mellevel >0
+wait 400
+key w4 up
+wait 2600
+expect lm0 188
+expect lm1 60
+expect lm2 0
+expect lm4 195
+expect lm7 67
+expect lm8 0
+expect lc0 129
+tap REC
+tap PLAY
+wait 300
+# the sounds and levels: KNOB 3, KNOB 2
+spin K3 1
+expect lsnd 2
+spin K2 -10
+spin K1 -1
+expect lplayer 2
+spin K3 25
+expect lsnd 25
+expect lb0 0
+# editing: a chord put in at the cursor, stretched, taken away
+tap SEQ
+spin ALGO 2
+key b4 down
+tap OCT+
+tap OCT+
+key b4 up
+expect lc2 143
+expect lc3 15
+expect lc4 15
+expect lc5 0
+spin ALGO -2
+key b4 down
+key b4 up
+expect lc2 0
+expect lc3 0
+tap EDIT
+expect lc2 143
+tap SEQ
+shot 16-layers.png
+# kept with the song
+wait 5000
+reboot
+wait 200
+expect lc0 129
+expect lc2 143
+expect lm4 195
+spin K1 -2
+spin K1 2
+expect lsnd 25
+spin K1 1
+expect lsnd 2

@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* LOOP (Capas): a song of two bars, filled a layer at a time. FX picks the drums: the first five black keys hit
- * them. SEL picks the bass: the white keys play it, a major scale up from C2. While REC records, each hit and
- * note goes to the nearest step. The drums play as the player's last rhythm (LP_SLOT), the bass from the song's
- * table (om_layers). REC from stopped counts a bar in first. Every time round that adds something can be undone
- * (EDIT), and so can clearing a layer (EDIT held). SEQ edits step by step instead: OCT- / OCT+ (or ALGORITHM)
- * move a cursor, a black key puts or takes away its drum there, a white key a bass note, held to stretch it. HOME goes to Jambox's pages, and held, back here. The song is
- * a flash object of its own (OBJ_SONG). Part of ui.c's unity build. */
+ * them. SEL picks the bass: the white keys play it, a major scale up from C2. ENV picks the chords: the black
+ * keys play C, F, G, Am, Dm. LFO picks the melody: the white keys, two octaves above the bass. While REC records,
+ * each hit and note goes to the nearest step. The drums play as the player's last rhythm (LP_SLOT), the rest
+ * from the song's tables (om_layers). REC from stopped counts a bar in first. Every time round that adds
+ * something can be undone (EDIT), and so can clearing a layer (EDIT held). SEQ edits step by step instead:
+ * OCT- / OCT+ (or ALGORITHM) move a cursor, a black key puts or takes away its drum or chord there, a white key
+ * a note, held to stretch it. HOME goes to Jambox's pages, and held, back here. The song is a flash object of
+ * its own (OBJ_SONG). Part of ui.c's unity build. */
 #define LP_SLOT (OM_NURHY - 1)
 #define LP_CSLOT (OM_NURHY - 2)         /* the count-in, only while it plays */
 #define LP_STEPS 32u
@@ -14,13 +16,17 @@
 #define LP_NPADS 5
 #define LP_HOLD_MS 800u
 #define LP_NLAYERS 4
-#define LP_NBASS 16
+#define LP_NKEYS 16
 #define SONG_MAGIC 0x53504143u          /* "CAPS" */
-#define SONG_FORMAT 2u                  /* 2: the layers' sounds and levels (1: without, so as they come) */
+#define SONG_FORMAT 3u                  /* 2: the sounds and levels, 3: the chords and melody (older: as they come) */
 enum { L_DRUMS, L_BASS, L_CHORDS, L_MELODY };
 /* the drums under the first five black keys: their bits in a rhythm (BD CL HH CY SD) */
 static const uint8_t LP_DRUM[LP_NPADS] = {0, 4, 2, 1, 3};
 static const char *const LP_NAME[LP_NPADS] = {"Bombo", "Caja", "Charles", "Claves", "Plato"};
+/* the chords under them: C F G Am Dm, the ones a song in C mostly needs */
+static const uint8_t LP_CROOT[LP_NPADS] = {0, 5, 7, 9, 2};
+static const uint8_t LP_CTYPE[LP_NPADS] = {CH_MAJ, CH_MAJ, CH_MAJ, CH_MIN, CH_MIN};
+static const char *const LP_ROOT[12] = {"Do", "Do#", "Re", "Mib", "Mi", "Fa", "Fa#", "Sol", "Lab", "La", "Sib", "Si"};
 static const char *const LP_LAYER[LP_NLAYERS] = {"Ritmo", "Bajo", "Acordes", "Melodia"};
 static const uint8_t LP_LAYER_BTN[LP_NLAYERS] = {B_FX, B_SEL, B_ENV, B_LFO};
 static const uint8_t LP_MAJOR[7] = {0, 2, 4, 5, 7, 9, 11};
@@ -28,10 +34,14 @@ static const uint8_t LP_MAJOR[7] = {0, 2, 4, 5, 7, 9, 11};
 typedef struct {
     uint32_t magic, format;
     uint8_t drum[LP_STEPS];             /* the drums' bits, as a rhythm's */
-    uint8_t bass[LP_STEPS];             /* 0 silence, 0x80 | n the note n starts, n it goes on (om_layers) */
+    uint8_t bass[LP_STEPS];             /* 0 silence, 0x80 | n n starts, n it goes on (om_layers) */
     uint8_t kit, bsound, bvol, rsv;     /* the drums' kit (om_kit), the bass's sound and level (om_bass*) */
+    uint8_t chord[LP_STEPS];            /* as the bass, n: 1 + root + 12 * type */
+    uint8_t mel[LP_STEPS];
+    uint8_t csound, msound, cvol, mvol; /* 0 the OM's organ / harp, 1.. a built-in sound */
 } song_t;
 static song_t song;
+static uint8_t *const LP_TAB[LP_NLAYERS] = {song.drum, song.bass, song.chord, song.mel};
 
 static struct {
     uint8_t layer;                      /* the one the keys play: L_* */
@@ -41,30 +51,52 @@ static struct {
     uint8_t added;                      /* this time round added something (the song before it is kept) */
     uint8_t pend, pend_bits;            /* hits for the step about to begin: written once it has, so they */
                                         /* sound once */
-    /* the bass note being played: its key, note and first step; written as the steps go by */
+    /* the note (or chord) being played: its key (white 0..15, black 16..), value and first step; written as the
+     * steps go by */
     int8_t bkey;
-    uint8_t bnote, bstart, bpend, bend, bend_pend;
-    uint8_t undo[LP_UNDO][2][LP_STEPS], nundo, top;
+    uint8_t bval, bstart, bpend, bend, bend_pend;
+    uint8_t undo[LP_UNDO][LP_NLAYERS][LP_STEPS], nundo, top;
     uint8_t dirty;                      /* the song: saved with the project's autosave */
     uint8_t sent;                       /* the drums are in the rhythm slot (from the page's first visit) */
     uint32_t hit_t[LP_NPADS];           /* when each drum last sounded: it glows */
     uint32_t edit_t, home_t;            /* when EDIT went down (held, it clears) and HOME (held: here) */
     uint32_t rec_t;                     /* when REC started it: the engine starts playing a moment later */
     uint8_t edit, cur;                  /* editing step by step (SEQ), at the cursor's step */
-    uint8_t edrag, estart;              /* a bass note being put in: its first step; the cursor is its last */
+    uint8_t edrag, estart;              /* a note being put in: its first step; the cursor is its last */
     uint32_t rep_t;                     /* OCT held while editing: when the cursor last moved */
 } lp;
 
 static int lp_rhythm(void) { return om_nrhythm() + LP_SLOT; }
 static uint32_t lp_step_ms(void) { return 15000u / (uint32_t)(proj.par[P_TEMPO] > 0 ? proj.par[P_TEMPO] : 120); }
-static int lp_bass_of(int key) { return 36 + 12 * (key / 7) + LP_MAJOR[key % 7]; }
-static int lp_bass_key(int n)           /* the white key playing note n, -1 none */
+static int lp_note_of(int base, int key) { return base + 12 * (key / 7) + LP_MAJOR[key % 7]; }
+static int lp_base(int l) { return l == L_MELODY ? 60 : 36; }   /* the white keys' lowest: C4, C2 */
+static int lp_chord_of(int p) { return 1 + LP_CROOT[p] + 12 * LP_CTYPE[p]; }
+static int lp_key_of(int base, int n)   /* the white key playing note n, -1 none */
 {
     int k;
-    for (k = 0; k < LP_NBASS; k++)
-        if (lp_bass_of(k) == n)
+    for (k = 0; k < LP_NKEYS; k++)
+        if (lp_note_of(base, k) == n)
             return k;
     return -1;
+}
+static void lp_chord_name(int c, char *b)
+{
+    const char *r = LP_ROOT[(c - 1) % 12];
+    while ((*b = *r++))
+        b++;
+    if ((c - 1) / 12 == CH_MIN)
+        *b++ = 'm';
+    *b = 0;
+}
+static int lp_voice(int s) { return s ? OM_NCV + OM_NDX + s - 1 : 0; }   /* (OM_NSV == OM_NCV) */
+static void lp_live(int v)              /* the layer's note now (0: let go) */
+{
+    if (lp.layer == L_BASS)
+        om_bass_note(v);
+    else if (lp.layer == L_CHORDS)
+        om_lay_chord(v);
+    else
+        om_lay_mel(v);
 }
 
 static void lp_send(void)                   /* the drums to the rhythm the engine plays */
@@ -82,20 +114,27 @@ static void lp_send(void)                   /* the drums to the rhythm the engin
     lp.sent = 1;
 }
 
-static int song_ok(void)
+static int song_ok(void)                    /* (an older song was loaded over zeros) */
 {
     int i;
     if (song.magic != SONG_MAGIC || song.format < 1u || song.format > SONG_FORMAT)
         return 0;
-    if (song.format == 1u) {
+    if (song.format < 2u) {
         song.kit = song.bsound = 0;
         song.bvol = 50;
-        song.format = SONG_FORMAT;
     }
-    if (song.kit >= OM_NKIT || song.bsound >= OM_NBASS || song.bvol > 100u)
+    if (song.format < 3u) {
+        song.csound = 0;
+        song.msound = 1;
+        song.cvol = song.mvol = 50;
+    }
+    song.format = SONG_FORMAT;
+    if (song.kit >= OM_NKIT || song.bsound >= OM_NBASS || song.bvol > 100u || song.csound > OM_NFX ||
+        song.msound > OM_NFX || song.cvol > 100u || song.mvol > 100u)
         return 0;
     for (i = 0; i < (int)LP_STEPS; i++)
-        if (song.drum[i] > 31u || (song.bass[i] & 0x7Fu) > 108u)
+        if (song.drum[i] > 31u || (song.bass[i] & 0x7Fu) > 108u || (song.mel[i] & 0x7Fu) > 108u ||
+            (song.chord[i] & 0x7Fu) > 12u * CH_NTYPES)
             return 0;
     return 1;
 }
@@ -109,12 +148,22 @@ static void lp_init(void)                   /* boot: the song from flash, or an 
         memset(&song, 0, sizeof song);
         song.magic = SONG_MAGIC;
         song.format = SONG_FORMAT;
-        song.bvol = 50;
+        song.bvol = song.cvol = song.mvol = 50;
+        song.msound = 1;
     }
-    om_layers(lp_rhythm(), song.bass);
-    om_kit(song.kit);
-    om_bass_sound(song.bsound);
-    om_bass(song.bvol);
+    om_layers(lp_rhythm(), song.bass, song.chord, song.mel);
+}
+
+/* the song's sounds while the page is shown; Jambox's own on its pages */
+static void lp_sounds(int on)
+{
+    om_kit(on ? song.kit : 0);
+    om_bass_sound(on ? song.bsound : 0);
+    om_bass(on ? song.bvol : proj.bass + 50);
+    om_cvoice(on ? lp_voice(song.csound) : proj.cvoice);
+    om_voice(on ? lp_voice(song.msound) : proj.voice);
+    om_lay_level(0, song.cvol);
+    om_lay_level(1, song.mvol);
 }
 
 /* the knobs: the layer, and its level and sound */
@@ -123,22 +172,29 @@ static int lp_knob_get(int k)
     if (k == K_LAYER)
         return lp.layer;
     if (k == K_LVOL)
-        return lp.layer == L_BASS ? song.bvol : proj.par[P_RHYVOL];
-    return lp.layer == L_BASS ? song.bsound : song.kit;
+        return lp.layer == L_BASS ? song.bvol : lp.layer == L_CHORDS ? song.cvol : lp.layer == L_MELODY ? song.mvol :
+               proj.par[P_RHYVOL];
+    return lp.layer == L_BASS ? song.bsound : lp.layer == L_CHORDS ? song.csound : lp.layer == L_MELODY ? song.msound :
+           song.kit;
 }
 
 static int lp_knob_max(int k)
 {
-    return k == K_LAYER ? LP_NLAYERS - 1 : k == K_LVOL ? 100 : lp.layer == L_BASS ? OM_NBASS - 1 : OM_NKIT - 1;
+    return k == K_LAYER ? LP_NLAYERS - 1 : k == K_LVOL ? 100 : lp.layer == L_BASS ? OM_NBASS - 1 :
+           lp.layer == L_DRUMS ? OM_NKIT - 1 : OM_NFX;
 }
 
 static const char *lp_knob_text(int k, int v)   /* 0: the number */
 {
     if (k == K_LAYER)
         return LP_LAYER[v];
-    if (k == K_LSND)
-        return lp.layer == L_BASS ? om_bass_name(v) : OM_KIT_NAME[v];
-    return 0;
+    if (k != K_LSND)
+        return 0;
+    if (lp.layer == L_CHORDS)
+        return v ? om_cvoice_name(lp_voice(v)) : "Organo OM";
+    if (lp.layer == L_MELODY)
+        return v ? om_voice_name(lp_voice(v)) : "Arpa OM";
+    return lp.layer == L_BASS ? om_bass_name(v) : OM_KIT_NAME[v];
 }
 
 static void lp_layer(int l);
@@ -148,21 +204,25 @@ static void lp_knob_set(int k, int v)
         lp_layer(v);
         return;
     }
-    if (k == K_LVOL && lp.layer != L_BASS) {
+    if (k == K_LVOL && lp.layer == L_DRUMS) {
         proj.par[P_RHYVOL] = (int16_t)v;
         om_set(P_RHYVOL, v);
         mark_dirty();
         return;
     }
     if (k == K_LVOL) {
-        song.bvol = (uint8_t)v;
-        om_bass(v);
+        if (lp.layer == L_BASS)
+            om_bass(song.bvol = (uint8_t)v);
+        else
+            om_lay_level(lp.layer - L_CHORDS, *(lp.layer == L_CHORDS ? &song.cvol : &song.mvol) = (uint8_t)v);
     } else if (lp.layer == L_BASS) {
-        song.bsound = (uint8_t)v;
-        om_bass_sound(v);
+        om_bass_sound(song.bsound = (uint8_t)v);
+    } else if (lp.layer == L_CHORDS) {
+        om_cvoice(lp_voice(song.csound = (uint8_t)v));
+    } else if (lp.layer == L_MELODY) {
+        om_voice(lp_voice(song.msound = (uint8_t)v));
     } else {
-        song.kit = (uint8_t)v;
-        om_kit(v);
+        om_kit(song.kit = (uint8_t)v);
     }
     lp.dirty = 1;
 }
@@ -189,12 +249,13 @@ static void lp_enter(void)                  /* the loop playing as the rhythm */
 /* -- changes, each time round's undoable */
 static void lp_touch(void)
 {
+    int l;
     if (lp.added)
         return;
     lp.added = 1;
     lp.top = (uint8_t)((lp.top + 1u) % LP_UNDO);
-    memcpy(lp.undo[lp.top][0], song.drum, LP_STEPS);
-    memcpy(lp.undo[lp.top][1], song.bass, LP_STEPS);
+    for (l = 0; l < LP_NLAYERS; l++)
+        memcpy(lp.undo[lp.top][l], LP_TAB[l], LP_STEPS);
     if (lp.nundo < LP_UNDO)
         lp.nundo++;
 }
@@ -208,24 +269,32 @@ static void lp_drum_put(int i, uint32_t bits)
     lp_send();
 }
 
-static void lp_bass_put(int i, uint8_t v)
+static void lp_put(int i, uint8_t v)        /* the layer in use (not the drums) */
 {
+    uint8_t *t = LP_TAB[lp.layer];
     i &= (int)LP_STEPS - 1;
-    if (song.bass[i] == v)
+    if (t[i] == v)
         return;
     lp_touch();
-    song.bass[i] = v;
+    t[i] = v;
     lp.dirty = 1;
+}
+
+static void lp_end(int i)                   /* a note's end: silence, unless another one starts there */
+{
+    if (!(LP_TAB[lp.layer][i & 31] & 0x80u))
+        lp_put(i, 0);
 }
 
 static void lp_undo(void)
 {
+    int l;
     if (!lp.nundo) {
         say("NADA QUE", "DESHACER");
         return;
     }
-    memcpy(song.drum, lp.undo[lp.top][0], LP_STEPS);
-    memcpy(song.bass, lp.undo[lp.top][1], LP_STEPS);
+    for (l = 0; l < LP_NLAYERS; l++)
+        memcpy(LP_TAB[l], lp.undo[lp.top][l], LP_STEPS);
     lp.top = (uint8_t)((lp.top + LP_UNDO - 1u) % LP_UNDO);
     lp.nundo--;
     lp.added = 0;
@@ -238,10 +307,8 @@ static void lp_undo(void)
 
 static void lp_clear(void)                  /* the layer in use */
 {
-    uint8_t *t = lp.layer == L_BASS ? song.bass : lp.layer == L_DRUMS ? song.drum : 0;
+    uint8_t *t = LP_TAB[lp.layer];
     int i, any = 0;
-    if (!t)
-        return;
     for (i = 0; i < (int)LP_STEPS; i++)
         any |= t[i];
     if (!any)
@@ -252,6 +319,7 @@ static void lp_clear(void)                  /* the layer in use */
     lp.added = 0;
     lp.pend_bits = 0;
     lp.bpend = lp.bend_pend = 0;
+    lp.edrag = 0;
     lp_send();
     say("BORRADO", "EDIT: DESHACER");
 }
@@ -261,8 +329,8 @@ static void lp_rec_off(void)
 {
     if (lp.rec == 1)                        /* the slot the count-in borrowed */
         om_rhythm_user(LP_CSLOT, proj.rhy[LP_CSLOT]);
-    if (lp.rec == 2 && lp.bkey >= 0 && !lp.bpend)
-        lp_bass_put(lp.step + 1, 0);
+    if (lp.rec == 2 && lp.bkey >= 0 && !lp.bpend && lp.layer != L_DRUMS)
+        lp_end(lp.step + 1);
     lp.rec = 0;
     lp.pend_bits = 0;
     lp.bpend = lp.bend_pend = 0;
@@ -321,11 +389,125 @@ static int lp_target(void)
     return late ? (lp.step + 1) % (int)LP_STEPS : lp.step;
 }
 
-static void lp_pad(int p)
+/* -- editing step by step: what starts at s, taken away; v from s for len steps, over whatever was there */
+static void lp_del(uint8_t *t, int s)
+{
+    uint8_t v = t[s] & 0x7Fu;
+    int i;
+    t[s] = 0;
+    for (i = 1; i < (int)LP_STEPS && t[(s + i) & 31] == v; i++)
+        t[(s + i) & 31] = 0;
+}
+
+static void lp_span(uint8_t *t, int s, int len, int v)
+{
+    int i, e = (s + len) & 31;
+    for (i = 0; i < len; i++)
+        if (t[(s + i) & 31] & 0x80u)
+            lp_del(t, (s + i) & 31);
+    t[s] = (uint8_t)(0x80u | (uint32_t)v);
+    for (i = 1; i < len; i++)
+        t[(s + i) & 31] = (uint8_t)v;
+    if (len < (int)LP_STEPS && !(t[e] & 0x80u))
+        t[e] = 0;
+    lp.dirty = 1;
+}
+
+static void lp_edit_on(int on)
+{
+    if (lp.rec)
+        lp_rec_off();
+    lp.edit = (uint8_t)on;
+    lp.edrag = 0;
+    say("EDITAR", on ? "OCT - + MUEVE" : "LISTO");
+}
+
+static void lp_cursor(int d)
+{
+    if (lp.edrag && ((d < 0 && lp.cur == lp.estart) || (d > 0 && ((lp.cur + 1) & 31) == lp.estart)))
+        return;                             /* a note being put in: from its first step, at most round once */
+    lp.cur = (uint8_t)((lp.cur + d) & 31);
+    if (lp.edrag) {
+        lp_del(LP_TAB[lp.layer], lp.estart);
+        lp_span(LP_TAB[lp.layer], lp.estart, ((lp.cur - lp.estart) & 31) + 1, lp.bval);
+    } else if (!om_playing && lp.layer == L_DRUMS && song.drum[lp.cur]) {
+        om_drum(song.drum[lp.cur]);         /* stopped: the step heard as the cursor reaches it */
+    }
+}
+
+/* a key of the bass, the chords or the melody: v, the value it writes */
+static void lp_mono(int key, int v, int down)
+{
+    int t;
+    if (lp.edit) {                          /* at the cursor: put in (held: OCT stretches it) or, if there */
+        uint8_t *tab = LP_TAB[lp.layer];    /* already, taken away */
+        if (!down) {
+            if (key == lp.bkey) {
+                lp.bkey = -1;
+                lp.edrag = 0;
+                lp_live(0);
+            }
+            return;
+        }
+        lp.bkey = (int8_t)key;
+        lp_live(v);
+        lp.added = 0;
+        lp_touch();
+        if (tab[lp.cur] == (uint8_t)(0x80u | (uint32_t)v)) {
+            lp_del(tab, lp.cur);
+            lp.dirty = 1;
+            return;
+        }
+        lp.bval = (uint8_t)v;
+        lp.estart = lp.cur;
+        lp.edrag = 1;
+        lp_span(tab, lp.cur, 1, v);
+        return;
+    }
+    if (!down) {
+        if (key != lp.bkey)
+            return;
+        lp.bkey = -1;
+        lp_live(0);
+        if ((t = lp_target()) < 0 || lp.rec != 2)
+            return;
+        if (t == lp.bstart && (lp.bpend || t == lp.step))   /* a note lasts a step at least */
+            t = (lp.bstart + 1) % (int)LP_STEPS;
+        if (t == lp.step) {
+            lp_end(t);
+        } else {
+            lp.bend = (uint8_t)t;
+            lp.bend_pend = 1;
+        }
+        return;
+    }
+    lp.bkey = (int8_t)key;
+    lp_live(v);
+    if ((t = lp_target()) < 0)
+        return;
+    if (lp.bend_pend && lp.bend != t)       /* the last note's end, before this one starts */
+        lp_end(lp.bend);
+    lp.bend_pend = 0;
+    lp.bval = (uint8_t)v;
+    lp.bstart = (uint8_t)t;
+    lp.bpend = 0;
+    if (lp.rec == 2 && t == lp.step)
+        lp_put(t, (uint8_t)(0x80u | (uint32_t)v));
+    else
+        lp.bpend = 1;
+}
+
+static void lp_pad(int p, int down)
 {
     uint32_t bit;
     int target;
     if (p >= LP_NPADS)
+        return;
+    if (lp.layer == L_CHORDS) {
+        lp_mono(LP_NKEYS + p, lp_chord_of(p), down);
+        return;
+    }
+    if (!down)
         return;
     bit = 1u << LP_DRUM[p];
     om_drum((int)bit);
@@ -348,125 +530,31 @@ static void lp_pad(int p)
     lp.pend_bits |= (uint8_t)bit;
 }
 
-/* -- editing step by step */
-static void lp_bass_del(int s)              /* the note starting at s, taken away */
-{
-    uint8_t n = song.bass[s] & 0x7Fu;
-    int i;
-    song.bass[s] = 0;
-    for (i = 1; i < (int)LP_STEPS && song.bass[(s + i) & 31] == n; i++)
-        song.bass[(s + i) & 31] = 0;
-}
-
-static void lp_bass_span(int s, int len, int n)   /* note n from step s, len steps: over whatever was there */
-{
-    int i, e = (s + len) & 31;
-    for (i = 0; i < len; i++)
-        if (song.bass[(s + i) & 31] & 0x80u)
-            lp_bass_del((s + i) & 31);
-    song.bass[s] = (uint8_t)(0x80u | (uint32_t)n);
-    for (i = 1; i < len; i++)
-        song.bass[(s + i) & 31] = (uint8_t)n;
-    if (len < (int)LP_STEPS && !(song.bass[e] & 0x80u))
-        song.bass[e] = 0;
-    lp.dirty = 1;
-}
-
-static void lp_edit_on(int on)
-{
-    if (lp.rec)
-        lp_rec_off();
-    lp.edit = (uint8_t)on;
-    lp.edrag = 0;
-    say("EDITAR", on ? "OCT - + MUEVE" : "LISTO");
-}
-
-static void lp_cursor(int d)
-{
-    if (lp.edrag && ((d < 0 && lp.cur == lp.estart) || (d > 0 && ((lp.cur + 1) & 31) == lp.estart)))
-        return;                             /* a note being put in: from its first step, at most round once */
-    lp.cur = (uint8_t)((lp.cur + d) & 31);
-    if (lp.edrag) {
-        lp_bass_del(lp.estart);
-        lp_bass_span(lp.estart, ((lp.cur - lp.estart) & 31) + 1, lp.bnote);
-    } else if (!om_playing && lp.layer == L_DRUMS && song.drum[lp.cur]) {
-        om_drum(song.drum[lp.cur]);         /* stopped: the step heard as the cursor reaches it */
-    }
-}
-
 static void lp_white(int k, int down)
 {
-    int n = lp_bass_of(k), t;
-    if (lp.layer != L_BASS) {
-        if (down)
-            om_strum(k);
-        return;
-    }
-    if (lp.edit) {                          /* at the cursor: the note put in (held: OCT stretches it) or, */
-        if (!down) {                        /* if there already, taken away */
-            if (k == lp.bkey) {
-                lp.bkey = -1;
-                lp.edrag = 0;
-                om_bass_note(0);
-            }
-            return;
-        }
-        lp.bkey = (int8_t)k;
-        om_bass_note(n);
-        lp.added = 0;
-        lp_touch();
-        if (song.bass[lp.cur] == (uint8_t)(0x80u | (uint32_t)n)) {
-            lp_bass_del(lp.cur);
-            lp.dirty = 1;
-            return;
-        }
-        lp.bnote = (uint8_t)n;
-        lp.estart = lp.cur;
-        lp.edrag = 1;
-        lp_bass_span(lp.cur, 1, n);
-        return;
-    }
-    if (!down) {
-        if (k != lp.bkey)
-            return;
-        lp.bkey = -1;
-        om_bass_note(0);
-        if ((t = lp_target()) < 0 || lp.rec != 2)
-            return;
-        if (t == lp.bstart && (lp.bpend || t == lp.step))   /* a note lasts a step at least */
-            t = (lp.bstart + 1) % (int)LP_STEPS;
-        if (t == lp.step) {
-            lp_bass_put(t, 0);
-        } else {
-            lp.bend = (uint8_t)t;
-            lp.bend_pend = 1;
-        }
-        return;
-    }
-    lp.bkey = (int8_t)k;
-    om_bass_note(n);
-    if ((t = lp_target()) < 0)
-        return;
-    if (lp.bend_pend && lp.bend != t)       /* the last note's end, before this one starts */
-        lp_bass_put(lp.bend, 0);
-    lp.bend_pend = 0;
-    lp.bnote = (uint8_t)n;
-    lp.bstart = (uint8_t)t;
-    lp.bpend = 0;
-    if (lp.rec == 2 && t == lp.step)
-        lp_bass_put(t, (uint8_t)(0x80u | (uint32_t)n));
-    else
-        lp.bpend = 1;
+    if (lp.layer == L_BASS || lp.layer == L_MELODY)
+        lp_mono(k, lp_note_of(lp_base(lp.layer), k), down);
+    else if (down)
+        om_strum(k);                        /* the harp, on the chord that sounds */
+}
+
+static void lp_release(void)
+{
+    if (lp.bkey >= 0)                       /* the key held let go, what it played written down */
+        lp_mono(lp.bkey, lp.bval, 0);
+    if (lp.bpend)
+        lp_put(lp.bstart, (uint8_t)(0x80u | lp.bval));
+    if (lp.bend_pend)
+        lp_end(lp.bend);
+    lp.bpend = lp.bend_pend = 0;
+    lp.edrag = 0;
 }
 
 static void lp_layer(int l)
 {
-    if (l >= L_CHORDS) {
-        say(LP_LAYER[l], "PRONTO");
+    if (l == lp.layer)
         return;
-    }
-    if (lp.bkey >= 0)
-        lp_white(lp.bkey, 0);
+    lp_release();
     lp.layer = (uint8_t)l;
 }
 
@@ -503,30 +591,38 @@ static void lp_tick(void)                   /* from input(): follows the steps *
         lp_drum_put(s, lp.pend_bits);
         lp.pend_bits = 0;
     }
+    if (lp.layer == L_DRUMS)
+        return;
     if (lp.bend_pend && s == lp.bend) {
-        lp_bass_put(s, 0);
+        lp_end(s);
         lp.bend_pend = 0;
     }
     if (lp.bpend && s == lp.bstart) {
-        lp_bass_put(s, (uint8_t)(0x80u | lp.bnote));
+        lp_put(s, (uint8_t)(0x80u | lp.bval));
         lp.bpend = 0;
     } else if (lp.bkey >= 0 && !lp.bpend && s != lp.bstart) {
-        lp_bass_put(s, lp.bnote);           /* held on */
+        lp_put(s, lp.bval);                 /* held on */
     }
 }
 
 static int lp_glows(int k) { return plat_ms() - lp.hit_t[k] < 150u; }
 
-/* -- the screen: the loop's 32 steps from left to right. The layers' tabs on top, a row for each drum, the bass
- * below them (higher notes higher), and the step playing marked */
+/* -- the screen: the loop's 32 steps from left to right. The layers' tabs on top, a row for each drum, then the
+ * chords, the melody and the bass (higher notes higher), and the step playing marked */
 #define LP_X0 8
 #define LP_CW 7                         /* a step's width */
 #define LP_TAB_H 15
 #define LP_DY 19                        /* the drums' rows */
-#define LP_DH 12
-#define LP_BY 83                        /* the bass's lane */
-#define LP_BH 42
+#define LP_DH 8
+#define LP_CY 61                        /* the chords' lane */
+#define LP_CH 15
+#define LP_MY 79                        /* the melody's */
+#define LP_MH 21
+#define LP_BY 103                       /* the bass's */
+#define LP_BH 21
+#define LP_END (LP_BY + LP_BH)
 #define K_LBASS RGB(64, 112, 216)
+#define K_LMEL RGB(40, 160, 120)
 
 static uint16_t lp_color(int k)
 {
@@ -541,7 +637,7 @@ static uint16_t lp_color(int k)
 
 static uint16_t lp_layer_color(int l)
 {
-    return l == L_DRUMS ? K_RHY : l == L_BASS ? K_LBASS : l == L_CHORDS ? K_CHORD : K_HARP;
+    return l == L_DRUMS ? K_RHY : l == L_BASS ? K_LBASS : l == L_CHORDS ? K_CHORD : K_LMEL;
 }
 
 static void lp_disc(int32_t cx, int32_t cy, int32_t r, uint16_t c)
@@ -554,29 +650,50 @@ static void lp_disc(int32_t cx, int32_t cy, int32_t r, uint16_t c)
     }
 }
 
-static int32_t lp_bass_y(int n)             /* the top of note n's bar */
+static void lp_sounding(const uint8_t *t, int8_t *snd)   /* what sounds at each step (twice round: across the end) */
 {
-    int k = lp_bass_key(n);
-    return LP_BY + LP_BH - 4 - (k < 0 ? 0 : k) * (LP_BH - 5) / (LP_NBASS - 1);
+    int i, v = -1;
+    for (i = 0; i < 2 * (int)LP_STEPS; i++) {
+        uint8_t c = t[i & 31];
+        if (c & 0x80u)
+            v = c & 0x7F;
+        else if (!c)
+            v = -1;
+        if (i >= (int)LP_STEPS)
+            snd[i - (int)LP_STEPS] = (int8_t)v;
+    }
 }
 
-static void lp_draw_bass(void)
+static void lp_draw_notes(int l, int32_t top, int32_t h)   /* a bar as long as the note, a gap before each new one */
+{
+    const uint8_t *t = LP_TAB[l];
+    int8_t snd[LP_STEPS];
+    int i;
+    lp_sounding(t, snd);
+    for (i = 0; i < (int)LP_STEPS; i++) {
+        int st = t[i] & 0x80u ? 1 : 0, k = snd[i] >= 0 ? lp_key_of(lp_base(l), snd[i]) : 0;
+        if (snd[i] >= 0)
+            cv_rect(LP_X0 + i * LP_CW + st, top + h - 4 - (k < 0 ? 0 : k) * (h - 4) / (LP_NKEYS - 1), LP_CW - st, 3,
+                    lp_layer_color(l));
+    }
+}
+
+static void lp_draw_chords(void)            /* a block each, named when there is room */
 {
     int8_t snd[LP_STEPS];
-    int i, note = -1;
-    for (i = 0; i < 2 * (int)LP_STEPS; i++) {   /* what sounds at each step (twice round: a note across the end) */
-        uint8_t c = song.bass[i & 31];
-        if (c & 0x80u)
-            note = c & 0x7F;
-        else if (!c)
-            note = -1;
-        if (i >= (int)LP_STEPS)
-            snd[i - (int)LP_STEPS] = (int8_t)note;
-    }
-    for (i = 0; i < (int)LP_STEPS; i++) {   /* a bar as long as the note, a gap before each new one */
-        int st = song.bass[i] & 0x80u ? 1 : 0;
-        if (snd[i] >= 0)
-            cv_rect(LP_X0 + i * LP_CW + st, lp_bass_y(snd[i]), LP_CW - st, 4, K_LBASS);
+    int i, j;
+    lp_sounding(song.chord, snd);
+    for (i = 0; i < (int)LP_STEPS; i = j) {
+        char name[6];
+        int st = song.chord[i] & 0x80u ? 1 : 0;
+        for (j = i + 1; j < (int)LP_STEPS && snd[j] == snd[i] && !(song.chord[j] & 0x80u); j++)
+            ;
+        if (snd[i] < 0)
+            continue;
+        cv_rect(LP_X0 + i * LP_CW + st, LP_CY, (j - i) * LP_CW - st, LP_CH - 1, K_CHORD);
+        lp_chord_name(snd[i], name);
+        if (text_w(&FONT_XS, name) + 3 <= (j - i) * LP_CW)
+            cv_text(LP_X0 + i * LP_CW + 2, LP_CY - 1, &FONT_XS, name, K_BG);
     }
 }
 
@@ -584,10 +701,13 @@ static void lp_draw(void)
 {
     uint32_t h = 2166136261u, i, k, glow = 0;
     int cur = om_playing && lp.rec != 1 ? om_step : -1;
+    const int32_t lane[3] = {LP_CY, LP_MY, LP_BY}, lh[3] = {LP_CH, LP_MH, LP_BH};
+    const uint8_t ll[3] = {L_CHORDS, L_MELODY, L_BASS};
     for (k = 0; k < LP_NPADS; k++)
         glow |= (uint32_t)lp_glows((int)k) << k;
     for (i = 0; i < LP_STEPS; i++)
-        h = hash(h, song.drum[i] | (uint32_t)song.bass[i] << 8 | i << 16);
+        h = hash(h, song.drum[i] | (uint32_t)song.bass[i] << 8 | (uint32_t)song.chord[i] << 16 |
+                        (uint32_t)song.mel[i] << 24);
     h = hash(h, (uint32_t)(cur + 1) | (uint32_t)lp.rec << 8 | proj.dark << 10 | glow << 12 | (uint32_t)om_playing << 20 |
                     (uint32_t)lp.layer << 21 | (uint32_t)lp.edit << 23 | (uint32_t)lp.cur << 24);
     if (lp.rec == 1)
@@ -605,15 +725,15 @@ static void lp_draw(void)
     if (lp.rec == 2)                        /* recording: a red line under the tabs */
         cv_rect(0, LP_TAB_H + 1, 240, 2, K_RHY);
     if (cur >= 0)                           /* the step playing */
-        cv_rect(LP_X0 + cur * LP_CW, LP_DY - 1, LP_CW, LP_BY + LP_BH - LP_DY + 1, K_LINE);
+        cv_rect(LP_X0 + cur * LP_CW, LP_DY - 1, LP_CW, LP_END - LP_DY + 1, K_LINE);
     if (lp.edit) {                          /* the cursor: a frame round its step */
-        int32_t x = LP_X0 + lp.cur * LP_CW, y = LP_DY - 2, hh = LP_BY + LP_BH - LP_DY + 3;
+        int32_t x = LP_X0 + lp.cur * LP_CW, y = LP_DY - 2, hh = LP_END - LP_DY + 3;
         cv_rect(x - 1, LP_TAB_H + 1, LP_CW + 2, 2, K_TEXT);
         cv_rect(x - 1, y, 1, hh, K_TEXT);
         cv_rect(x + LP_CW, y, 1, hh, K_TEXT);
     }
     for (i = 0; i <= LP_STEPS; i += LP_BEAT)   /* the beats, the bars stronger */
-        cv_rect(LP_X0 + (int32_t)i * LP_CW - (i % 16u ? 0 : 1), LP_DY, i % 16u ? 1 : 2, LP_BY + LP_BH - LP_DY,
+        cv_rect(LP_X0 + (int32_t)i * LP_CW - (i % 16u ? 0 : 1), LP_DY, i % 16u ? 1 : 2, LP_END - LP_DY,
                 i % 16u ? K_LINE : K_DIM);
     for (k = 0; k < LP_NPADS; k++) {        /* the drums: a row each, its colour at the left */
         int32_t y = LP_DY + (int32_t)k * LP_DH;
@@ -626,26 +746,40 @@ static void lp_draw(void)
                 cv_rect(x + LP_CW / 2, y + LP_DH / 2, 1, 1, K_DIM);
         }
     }
-    cv_rect(LP_X0, LP_BY - 2, (int32_t)LP_STEPS * LP_CW, 1, K_LINE);
-    lp_disc(3, LP_BY + LP_BH / 2, 2, K_LBASS);
-    lp_draw_bass();
+    for (k = 0; k < 3; k++) {               /* the lanes: a line above, the layer's colour at the left */
+        cv_rect(LP_X0, lane[k] - 2, (int32_t)LP_STEPS * LP_CW, 1, K_LINE);
+        lp_disc(3, lane[k] + lh[k] / 2, ll[k] == lp.layer ? 3 : 2, lp_layer_color(ll[k]));
+    }
+    lp_draw_chords();
+    lp_draw_notes(L_MELODY, LP_MY, LP_MH);
+    lp_draw_notes(L_BASS, LP_BY, LP_BH);
     if (lp.edit) {
         char t[24] = "Editar: paso ";
         itoa_u(lp.cur + 1u, t + 13);
-        cv_text(4, LP_BY + LP_BH + 2, &FONT_XS, t, K_TEXT);
-        cv_text(150, LP_BY + LP_BH + 2, &FONT_XS, "OCT - + mueve", K_DIM);
+        cv_text(4, LP_END + 2, &FONT_XS, t, K_TEXT);
+        cv_text(150, LP_END + 2, &FONT_XS, "OCT - + mueve", K_DIM);
     } else if (lp.layer == L_DRUMS) {       /* what the keys play */
         int32_t x = 4;
         for (k = 0; k < LP_NPADS; k++) {
-            cv_text(x, LP_BY + LP_BH + 2, &FONT_XS, LP_NAME[k], glow >> k & 1u ? K_TEXT : lp_color((int)k));
+            cv_text(x, LP_END + 2, &FONT_XS, LP_NAME[k], glow >> k & 1u ? K_TEXT : lp_color((int)k));
             x += text_w(&FONT_XS, LP_NAME[k]) + 9;
         }
+    } else if (lp.layer == L_CHORDS) {
+        int32_t x = 4 + text_w(&FONT_XS, "Teclas negras:") + 6;
+        cv_text(4, LP_END + 2, &FONT_XS, "Teclas negras:", K_DIM);
+        for (k = 0; k < LP_NPADS; k++) {
+            char name[6];
+            lp_chord_name(lp_chord_of((int)k), name);
+            cv_text(x, LP_END + 2, &FONT_XS, name, K_CHORD);
+            x += text_w(&FONT_XS, name) + 7;
+        }
     } else {
-        cv_text(4, LP_BY + LP_BH + 2, &FONT_XS, "Teclas blancas: el bajo", K_LBASS);
+        cv_text(4, LP_END + 2, &FONT_XS, lp.layer == L_BASS ? "Teclas blancas: el bajo" : "Teclas blancas: la melodia",
+                lp_layer_color(lp.layer));
     }
     if (lp.rec == 1) {                      /* counting in: 4 3 2 1 */
         char t[2] = {(char)('4' - om_step / LP_BEAT % 4u), 0};
-        int32_t cy = LP_DY + (LP_BY + LP_BH - LP_DY) / 2;
+        int32_t cy = LP_DY + (LP_END - LP_DY) / 2;
         lp_disc(120, cy, 22, K_BG);
         text_c(120, cy - FONT_L.h / 2, &FONT_L, t, K_RHY);
     }

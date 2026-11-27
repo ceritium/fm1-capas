@@ -433,8 +433,14 @@ static int expect(const char *what, const char *val)
         got = proj.voice;
     else if (!strncmp(what, "lp", 2) && what[2] >= '0' && what[2] <= '9')   /* the loop's step N: its drums' bits */
         got = song.drum[atoi(what + 2) % (int)LP_STEPS];
-    else if (!strncmp(what, "lb", 2) && what[2] >= '0' && what[2] <= '9')   /* and its bass */
+    else if (!strncmp(what, "lb", 2) && what[2] >= '0' && what[2] <= '9')   /* and its bass, chords, melody */
         got = song.bass[atoi(what + 2) % (int)LP_STEPS];
+    else if (!strncmp(what, "lc", 2) && what[2] >= '0' && what[2] <= '9')
+        got = song.chord[atoi(what + 2) % (int)LP_STEPS];
+    else if (!strncmp(what, "lm", 2) && what[2] >= '0' && what[2] <= '9')
+        got = song.mel[atoi(what + 2) % (int)LP_STEPS];
+    else if (!strncmp(what, "lsnd", 4))          /* the layer in use's sound */
+        got = lp_knob_get(K_LSND);
     else if (!strcmp(what, "lplayer"))
         got = lp.layer;
     else if (!strcmp(what, "lbsound"))           /* the song's bass sound, its level, the drums' kit */

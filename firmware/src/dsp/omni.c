@@ -201,7 +201,8 @@ void om_voicing_inv(int root, int type, int inv, int transpose, int octave, uint
 
 /* ------------------------------------------------------------ commands --- */
 enum { C_SET, C_CHORD, C_GATE, C_STRUM, C_PLAY, C_PANIC, C_CLOCK, C_PLATE, C_VOICE, C_CVOICE, C_SEQ, C_SEQTRK, C_BASS,
-       C_MEL, C_MELREC, C_DRUM, C_CLICK, C_BNOTE, C_BSOUND, C_KIT };
+       C_MEL, C_MELREC, C_DRUM, C_CLICK, C_BNOTE, C_BSOUND, C_KIT,
+       C_LCHORD, C_LMEL, C_LLEVEL };
 #define QN 64u
 static uint32_t q[QN];
 static volatile uint32_t q_w, q_r;
@@ -236,13 +237,19 @@ void om_kit(int k) { post(C_KIT, k, 0); }
 const char *const OM_KIT_NAME[OM_NKIT] = {"Bateria", "Grave", "Aguda", "Juguete"};
 static const uint16_t KIT_RATE[OM_NKIT] = {4096, 3072, 5734, 8192};   /* Q12 */
 static uint16_t kit_rate = 4096;
-static const uint8_t *volatile lay_bass;
+static const uint8_t *volatile lay_bass, *volatile lay_chord, *volatile lay_mel;
 static volatile int lay_rh = -1;
-void om_layers(int rhythm, const uint8_t *bass)
+static float lay_cg = 1.0f, lay_mg = 1.1f;      /* om_lay_level */
+void om_layers(int rhythm, const uint8_t *bass, const uint8_t *chord, const uint8_t *mel)
 {
     lay_bass = bass;
+    lay_chord = chord;
+    lay_mel = mel;
     lay_rh = rhythm;
 }
+void om_lay_chord(int c) { post(C_LCHORD, c, 0); }
+void om_lay_mel(int n) { post(C_LMEL, n, 0); }
+void om_lay_level(int which, int level) { post(C_LLEVEL, which, level); }
 void om_panic(void) { post(C_PANIC, 0, 0); }
 void om_clock(int msg) { post(C_CLOCK, msg, 0); }
 
@@ -441,7 +448,7 @@ typedef struct {
 static cv_t chv[OM_NCHORD], bsv;
 static uint8_t bass_kind;                      /* 0 root, 1 fifth, 2 third */
 
-static uint8_t bass_live;                         /* om_bass_note: held */
+static uint8_t bass_live, chord_live, mel_live;   /* om_bass_note, om_lay_chord, om_lay_mel: held */
 static int lay_on(void);
 
 static int bass_note(void)
@@ -1096,6 +1103,25 @@ static void bass_play(int n)                     /* the loop's bass, or the play
     midi(0x92, bsv.note, 100);
 }
 
+static void lay_chord_play(int c)                /* the loop's chord, or the player's */
+{
+    root = (c - 1) % 12;
+    type = (c - 1) / 12 < CH_NTYPES ? (c - 1) / 12 : 0;
+    inv = INV_OM;
+    retune();
+    chord_cmd('T');
+}
+
+static void lay_chord_off(void)
+{
+    int i;
+    for (i = 0; i < OM_NCHORD; i++)
+        if (chv[i].st != E_OFF && chv[i].st != E_REL) {
+            chord_cmd('R');
+            return;
+        }
+}
+
 static void bass_off(void)
 {
     if (bsv.st != E_OFF && bsv.st != E_CUT) {
@@ -1134,6 +1160,20 @@ static void do_step(void)
         else if (!c)
             bass_off();
     }
+    if (lay_on() && lay_chord && !chord_live) {
+        uint8_t c = lay_chord[step & 31];
+        if (c & 0x80u)
+            lay_chord_play(c & 0x7F);
+        else if (!c)
+            lay_chord_off();
+    }
+    if (lay_on() && lay_mel && !mel_live) {
+        uint8_t c = lay_mel[step & 31];
+        if (c & 0x80u)
+            pluck(MEL, c & 0x7F);
+        else if (!c && str[MEL].on && !str[MEL].rel)
+            mel_let_go();
+    }
     if (click_on && step % r->beat == 0) {
         click_env = 1.0f;
         click_ph = 0.0f;
@@ -1145,7 +1185,8 @@ static void do_step(void)
         if (r->chord[step] != '-')
             chord_cmd(r->chord[step]);
     }
-    mel_step(r);
+    if (!lay_on())                               /* (the loop's melody has the melody's string) */
+        mel_step(r);
     sq_pos++;
     om_rec_pos = (uint8_t)(sq_pos > 255 ? 255 : sq_pos);
     om_step = (uint8_t)step;
@@ -1514,6 +1555,27 @@ static void drain(void)
             if (a >= 0 && a < OM_NKIT)
                 kit_rate = KIT_RATE[a];
             break;
+        case C_LCHORD:
+            chord_live = (uint8_t)(a != 0);
+            if (a > 0 && a < 128)
+                lay_chord_play(a);
+            else
+                lay_chord_off();
+            break;
+        case C_LMEL:
+            mel_live = (uint8_t)(a != 0);
+            if (a > 0 && a < 128)
+                pluck(MEL, a);
+            else
+                mel_let_go();
+            break;
+        case C_LLEVEL:
+            b = b < 0 ? 0 : b > 100 ? 100 : b;
+            if (a == 0)
+                lay_cg = (float)b * 0.02f;
+            else
+                lay_mg = (float)b * 0.022f;
+            break;
         case C_BNOTE:
             bass_live = (uint8_t)(a != 0);
             if (a)
@@ -1565,9 +1627,11 @@ static void str_level(int s, float e)
         om_mel_level = e;
 }
 
+static float mel_g(void) { return lay_on() ? lay_mg : mel_gain; }
+
 static void render_dx(str_t *v, int s, uint32_t n)
 {
-    const float lvl = 0.4f * v1 * (s == MEL ? mel_gain : 1.0f), gl = pan_l[s], gr = pan_r[s],
+    const float lvl = 0.4f * v1 * (s == MEL ? mel_g() : 1.0f), gl = pan_l[s], gr = pan_r[s],
                 kd = v->rel ? v->kd * REL_K : v->kd;
     float e = v->v, g = v->g;
     uint32_t j;
@@ -1602,7 +1666,7 @@ static void render_strings(uint32_t n)
     for (s = 0; s < NV; s++) {
         str_t *v = &str[s];
         float pos = v->pos, y1 = v->y1, y2 = v->y2, e = v->v, g = v->g, c = v->c, m = v->m;
-        const float inc = v->inc, gl = pan_l[s], gr = pan_r[s], sg = s == MEL ? mel_gain : 1.0f;
+        const float inc = v->inc, gl = pan_l[s], gr = pan_r[s], sg = s == MEL ? mel_g() : 1.0f;
         uint32_t j;
         if (!v->on) {
             str_level(s, 0.0f);
@@ -1711,7 +1775,7 @@ static void render_chord(uint32_t n)
 {
     int i;
     uint32_t j;
-    const float gc = 0.4f * cvol * 0.7071f, gb = cvol * 0.7071f * bvol;
+    const float gc = 0.4f * cvol * 0.7071f * (lay_on() ? lay_cg : 1.0f), gb = cvol * 0.7071f * bvol;
     float lvl = 0.0f;
     for (i = 0; i < OM_NCHORD; i++) {
         cv_t *v = &chv[i];

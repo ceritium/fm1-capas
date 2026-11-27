@@ -150,9 +150,14 @@ void om_strum(int string);                     /* pluck string 0..15 */
 void om_play(int on);                          /* the rhythm: start (from its first step) / stop */
 void om_drum(int bits);                        /* hit these drums now (bits as a rhythm's: BD CL HH CY SD) */
 void om_click(int on);                         /* a tick on each beat while the rhythm runs, higher on the bar's first */
-/* a loop's bass, played while the rhythm is `rhythm`: a step each, 0 silence, 0x80 | n the note n (MIDI) starts,
- * n it goes on. The app's table, read as each step begins */
-void om_layers(int rhythm, const uint8_t *bass);
+/* a loop's bass, chord and melody, played while the rhythm is `rhythm`: a step each, 0 silence, 0x80 | n n starts,
+ * n it goes on. n: the bass's and the melody's MIDI note; the chord's 1 + root + 12 * type (CH_*), as the OM lays
+ * it. The melody plays on its string (MEL), the chord in the chord's voice. The app's tables, read as each step
+ * begins */
+void om_layers(int rhythm, const uint8_t *bass, const uint8_t *chord, const uint8_t *mel);
+void om_lay_chord(int c);                      /* the chord now (as in the table), 0 let go; meanwhile the table's waits */
+void om_lay_mel(int note);                     /* the melody now, 0 let go: the same */
+void om_lay_level(int which, int level);       /* the loop's chord (0), melody (1): 0 none .. 50 as it comes .. 100 twice */
 void om_bass_note(int note);                   /* the bass now: note (MIDI) held, 0 let go. Meanwhile the loop's waits */
 #define OM_NBASS 8                             /* the bass's sounds: Jambox's own, then DX7 patches */
 void om_bass_sound(int i);
