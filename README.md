@@ -1,3 +1,31 @@
+# Capas
+
+Capas is a looper for kids on the M-VAVE FM-1, built on [Jambox FM-1](https://github.com/RayDNoper/fm1-jambox)
+(itself forked from [FoMni-1](https://github.com/charlesvestal/fm1-fomni)). It starts on its own page;
+HOME goes to Jambox's pages, and HOME held comes back.
+
+A song is four layers over a loop of 32 steps (two bars): drums, bass, chords and melody, recorded one at a
+time while the loop plays, or put in step by step. There are twelve songs, each with two parts (A and B).
+
+| | |
+|---|---|
+| REC | Record into the layer chosen (stopped: a bar's count-in first). Each time round is one undo. |
+| PLAY | The loop, on and off. |
+| Black keys | The drums (kick, snare, hi-hat, claves, cymbal), or on the chords layer C F G Am Dm. |
+| White keys | The bass and the melody, C major. |
+| SEQ | Edit step by step: OCT- / OCT+ or ALGORITHM move the cursor, a key puts its note there. |
+| EDIT | Undo; held, clears the layer. |
+| FX SEL ENV LFO | What the knobs do: the layer (layer, level, sound, reverb); how it plays (octave, brightness, length, echo); the four levels; the song (tempo, swing, key, parts by turns). |
+| SELECT | The song's tempo. |
+| PRESET | The song. SAVE held while turning it copies this song to another. |
+| GLO | The other part, from the loop's top. SAVE + GLO copies this part into the other. |
+| ARP | The chords as an arpeggio (up, down, up and down). Held with a black key, an effect while held: stutter, under water, slow, echo, no drums. |
+
+Everything is kept on the FM-1 by itself. Build it as Jambox (`./build.sh --release X.Y`, see
+[BUILDING.md](BUILDING.md)); `tests/run_tests.sh` runs the tests, Capas's in `tests/scenarios/loop_*.omni`.
+
+The rest of this README is Jambox's.
+
 # Jambox FM-1
 
 Jambox FM-1 is firmware for the M-VAVE FM-1, inspired by and forked from
