@@ -431,6 +431,12 @@ static int expect(const char *what, const char *val)
         got = proj.cvoice;
     else if (!strcmp(what, "voice"))
         got = proj.voice;
+    else if (!strncmp(what, "lp", 2) && what[2] >= '0' && what[2] <= '9')   /* the loop's step N: its drums' bits */
+        got = *lp_cell(atoi(what + 2) % (int)LP_STEPS);
+    else if (!strcmp(what, "lprec"))
+        got = lp.rec;
+    else if (!strcmp(what, "lpundo"))
+        got = lp.nundo;
     else if (!strcmp(what, "dark"))
         got = proj.dark;
     else if (!strcmp(what, "plate"))

@@ -16,9 +16,9 @@
  *   SELECT tempo   ALGORITHM rhythm   PRESETS chord set   KNOB 1-4 the page's four values
  *   SAVE           saves (it also saves by itself, a few seconds after a change, when quiet) */
 
-enum { V_PLAY, V_RHYTHM, V_SOUND, V_PADS, V_SETUP, V_SETUP2, V_SETUP3, V_SEQ, V_MELODY, NVIEWS };
+enum { V_PLAY, V_RHYTHM, V_SOUND, V_PADS, V_SETUP, V_SETUP2, V_SETUP3, V_SEQ, V_MELODY, V_LOOP, NVIEWS };
 static const char *const VIEW_NAME[NVIEWS] = {"Play", "Rhythm", "Sound", "Chords", "Setup", "Setup 2", "Setup 3",
-                                              "Sequence", "Melody"};
+                                              "Sequence", "Melody", "Capas"};
 /* the four knobs of each page: a parameter, or one of these */
 enum { K_PADROOT = 100, K_PADTYPE, K_LEDS, K_PLATE, K_DARK, K_VOICE, K_CVOICE, K_SHIFT, K_SYNC,
        K_SQSTEP, K_SQROOT, K_SQTYPE, K_SQBEATS, K_PADINV, K_BASS, K_LOAD, K_MEL, K_MDEN, K_MSEED, K_MREP, K_MRECM,
@@ -33,6 +33,7 @@ static const uint8_t VIEW_KNOB[NVIEWS][4] = {
     {K_SYNC, K_BASS, K_MRECM, K_LOAD},
     {K_SQSTEP, K_SQROOT, K_SQTYPE, K_SQBEATS},
     {K_MEL, K_MDEN, K_MSEED, K_MREP},
+    {P_TEMPO, P_RHYVOL, K_VOICE, P_REVERB},
 };
 
 /* Strings, in the knob's order (the saved numbers are PL_*) */
@@ -109,6 +110,12 @@ static void say(const char *a, const char *b)
     ui.msg_until = plat_ms() + 1300u;
 }
 void ui_say(const char *a, const char *b) { say(a, b); }
+static void mark_dirty(void);
+static uint32_t hash(uint32_t h, uint32_t v);
+static void text_c(int32_t cx, int32_t y, const felucca_font_t *f, const char *s, uint16_t c);
+#define MAIN_Y 28
+#define MAIN_H 144
+#include "loop.c"
 
 static void itoa_u(uint32_t v, char *b)
 {
@@ -650,6 +657,11 @@ static void pad_down(int p)
     uint32_t b = ui.btn;
     int type = proj.pad_type[proj.set][p];
     int mods = (b >> B_ENV & 1u) | (b >> B_LFO & 1u) << 1;
+    if (ui.view == V_LOOP) {                     /* the loop's page: the drums */
+        ui.npads_down++;
+        lp_pad(p);
+        return;
+    }
     if (b >> B_REC & 1u) {                       /* REC held: the sequence's track */
         ui.btn_used |= 1u << B_REC;
         ui.npads_down++;
@@ -690,6 +702,8 @@ static void pad_up(int p)
 {
     if (ui.npads_down)
         ui.npads_down--;
+    if (ui.view == V_LOOP)
+        return;
     if (ui.npads_down || proj.hold)
         return;
     if (ui.pad == p || ui.pad >= 0) {
@@ -720,20 +734,33 @@ static void set_select(int s)
 /* ------------------------------------------------------------ buttons --- */
 static void set_view(int v)
 {
+    if (ui.view == V_LOOP && v != V_LOOP && lp.rec)
+        lp_rec_off();
     ui.view = (uint8_t)v;
     ui.touched = -1;
+    if (v == V_LOOP)
+        lp_enter();
 }
 
 static void button(int b)
 {
     switch (b) {
-    case B_HOME: set_view(ui.view == V_PLAY ? V_MELODY : V_PLAY); break;
+    case B_HOME: set_view(ui.view == V_PLAY ? V_MELODY : V_PLAY); break;   /* (held: Capas) */
     case B_SEQ: set_view(V_RHYTHM); break;
     case B_FX: set_view(V_SOUND); break;
     case B_SEL: set_view(V_PADS); break;
     case B_GLO: set_view(ui.view == V_SETUP ? V_SETUP2 : ui.view == V_SETUP2 ? V_SETUP3 : V_SETUP); break;
-    case B_EDIT: set_view((ui.view + 1) % NVIEWS); break;
+    case B_EDIT:
+        if (ui.view == V_LOOP)
+            lp_undo();
+        else
+            set_view((ui.view + 1) % V_LOOP);
+        break;
     case B_PLAY:
+        if (ui.view == V_LOOP) {
+            lp_play();
+            break;
+        }
         if (om_playing) {
             om_play(0);
             ui.armed = 0;
@@ -748,6 +775,10 @@ static void button(int b)
         }
         break;
     case B_REC:                                  /* the sequence: on, to its page, and from there off */
+        if (ui.view == V_LOOP) {
+            lp_rec();
+            break;
+        }
         if (proj.seq_on && ui.view != V_SEQ) {
             set_view(V_SEQ);
             break;
@@ -906,6 +937,10 @@ static void input(void)
                 ui.octup_t = plat_ms();
             if (i == B_OCTDN)
                 ui.octdn_t = plat_ms();
+            if (i == B_EDIT)
+                lp.edit_t = plat_ms();
+            if (i == B_HOME)
+                lp.home_t = plat_ms();
             if (i == B_PLAY)                   /* transport on the press */
                 button((int)i);
         } else if (!(ui.btn_used & m) && i != B_PLAY && i != B_ENV && i != B_LFO) {
@@ -934,6 +969,17 @@ static void input(void)
         ui.btn_used |= 1u << B_OCTDN;
         seq_record(1);
     }
+    if (ui.view == V_LOOP && (btn >> B_EDIT & 1u) && !(ui.btn_used >> B_EDIT & 1u) &&
+        plat_ms() - lp.edit_t >= LP_HOLD_MS) {   /* EDIT held there: the loop cleared */
+        ui.btn_used |= 1u << B_EDIT;
+        lp_clear();
+    }
+    if (ui.view != V_LOOP && (btn >> B_HOME & 1u) && !(ui.btn_used >> B_HOME & 1u) &&
+        plat_ms() - lp.home_t >= LP_HOLD_MS) {   /* HOME held: back to the loop */
+        ui.btn_used |= 1u << B_HOME;
+        set_view(V_LOOP);
+    }
+    lp_tick();
     if (btn || keys || ch)
         ui.act_t = plat_ms();
     midi_in();
@@ -941,7 +987,7 @@ static void input(void)
     rec_follow();
     if ((e = plat_enc(EN_SELECT)) != 0)
         turn(EN_SELECT, P_TEMPO, e);
-    if ((e = plat_enc(EN_ALGO)) != 0)
+    if ((e = plat_enc(EN_ALGO)) != 0 && ui.view != V_LOOP)   /* there the rhythm is the loop */
         knob_set(P_RHYTHM, proj.par[P_RHYTHM] + (e > 0 ? 1 : -1));
     if ((e = plat_enc(EN_PRESET)) != 0)
         set_select(proj.set + (e > 0 ? 1 : -1));
@@ -957,8 +1003,6 @@ static void input(void)
 /* ------------------------------------------------------------- screen --- */
 /* three bands: the header (28 px), the instrument (144), the knobs (68) */
 #define HDR_H 28
-#define MAIN_Y 28
-#define MAIN_H 144
 #define KNB_Y 172
 #define KNB_H 68
 
@@ -1226,6 +1270,10 @@ static void draw_pads(int32_t y0)
 #define JX_SND_Y 18
 static void draw_main(void)
 {
+    if (ui.view == V_LOOP) {
+        lp_draw();
+        return;
+    }
     char name[16], notes[24];
     uint32_t h = hash(2166136261u, ui.view | proj.dark << 8), s;
     for (s = 0; s < OM_NSTR; s++)
@@ -1382,7 +1430,7 @@ static void draw_knobs(void)
 static void leds(void)
 {
     uint32_t b = 0, k = 0, i;
-    static const uint8_t VIEW_BTN[NVIEWS] = {B_HOME, B_SEQ, B_FX, B_SEL, B_GLO, B_GLO, B_GLO, B_REC, B_HOME};
+    static const uint8_t VIEW_BTN[NVIEWS] = {B_HOME, B_SEQ, B_FX, B_SEL, B_GLO, B_GLO, B_GLO, B_REC, B_HOME, B_HOME};
     b |= 1u << VIEW_BTN[ui.view];
     if (om_playing)
         b |= (om_step & 3u) < 2u ? 1u << B_PLAY : 0u;
@@ -1398,6 +1446,16 @@ static void leds(void)
         for (i = 0; i < OM_NSTR; i++)
             if (om_str_level[i] > 0.2f)
                 k |= 1u << WHITE_K[i];
+    }
+    if (ui.view == V_LOOP) {                     /* REC: blinking while it counts in, on while it records */
+        b &= ~(1u << B_REC | 1u << B_ARP);
+        if (lp.rec == 2 || (lp.rec == 1 && (ui.frame / 4u) & 1u))
+            b |= 1u << B_REC;
+        if (lp.nundo)
+            b |= 1u << B_EDIT;
+        for (i = 0; i < LP_NPADS; i++)          /* the drums' keys lit, going dark as they sound */
+            if (proj.leds && !lp_glows((int)i))
+                k |= 1u << BLACK_K[i];
     }
     plat_glow(proj.leds == 1);
     plat_leds(b, k);
@@ -1432,6 +1490,9 @@ void ui_init(void)
     ui.type = proj.pad_type[proj.set][1];
     ui.inv = proj.pad_inv[proj.set][1];
     sound_chord();
+#ifndef LP_NO_BOOT
+    set_view(V_LOOP);
+#endif
     lcd_fill(0, 0, 240, 240, K_BG);
 }
 

@@ -201,7 +201,7 @@ void om_voicing_inv(int root, int type, int inv, int transpose, int octave, uint
 
 /* ------------------------------------------------------------ commands --- */
 enum { C_SET, C_CHORD, C_GATE, C_STRUM, C_PLAY, C_PANIC, C_CLOCK, C_PLATE, C_VOICE, C_CVOICE, C_SEQ, C_SEQTRK, C_BASS,
-       C_MEL, C_MELREC };
+       C_MEL, C_MELREC, C_DRUM, C_CLICK };
 #define QN 64u
 static uint32_t q[QN];
 static volatile uint32_t q_w, q_r;
@@ -228,6 +228,8 @@ void om_mel_rec(int on, int t, int i, int layer) { post(C_MELREC, on ? 1 + (i & 
 void om_gate(int on) { post(C_GATE, on, 0); }
 void om_strum(int s) { post(C_STRUM, s, 0); }
 void om_play(int on) { post(C_PLAY, on, 0); }
+void om_drum(int bits) { post(C_DRUM, bits, 0); }
+void om_click(int on) { post(C_CLICK, on, 0); }
 void om_panic(void) { post(C_PANIC, 0, 0); }
 void om_clock(int msg) { post(C_CLOCK, msg, 0); }
 
@@ -1041,16 +1043,12 @@ static void mel_step(const om_rhythm_t *r)
     }
 }
 
-static void do_step(void)
+static uint8_t click_on;
+static float click_env, click_ph, click_inc;
+
+static void drums_hit(uint32_t d)
 {
-    const om_rhythm_t *r = om_rhythm(rh);
-    uint8_t d;
-    if (step >= r->len)                          /* (one of the player's, made shorter as it plays) */
-        step = 0;
-    d = r->drum[step];
     int i;
-    if (seq_drives() && step % r->beat == 0)
-        seq_beat();
     for (i = 0; i < OM_NDRUM; i++)
         if (d >> i & 1u) {
             drum[i].pos = 0;
@@ -1058,7 +1056,24 @@ static void do_step(void)
             midi(0x99, GM_DRUM[i], 100);
             midi(0x89, GM_DRUM[i], 0);
         }
-    om_drum_hit |= d;
+    om_drum_hit |= (uint8_t)d;
+}
+
+static void do_step(void)
+{
+    const om_rhythm_t *r = om_rhythm(rh);
+    uint8_t d;
+    if (step >= r->len)                          /* (one of the player's, made shorter as it plays) */
+        step = 0;
+    d = r->drum[step];
+    if (seq_drives() && step % r->beat == 0)
+        seq_beat();
+    drums_hit(d);
+    if (click_on && step % r->beat == 0) {
+        click_env = 1.0f;
+        click_ph = 0.0f;
+        click_inc = (step == 0 ? 1760.0f : 1320.0f) / OM_SR;
+    }
     if (gate && par[P_ABC]) {
         if (r->bass[step] != '-')
             bass_cmd(r->bass[step], r->note[step]);
@@ -1418,6 +1433,12 @@ static void drain(void)
                 rec_strum(harp_n[a]);
             }
             break;
+        case C_DRUM:
+            drums_hit((uint32_t)a);
+            break;
+        case C_CLICK:
+            click_on = (uint8_t)(a != 0);
+            break;
         case C_PLAY:
             if (a && !om_playing)
                 play_start(1);
@@ -1667,6 +1688,15 @@ static void render_drums(uint32_t n)
             mixl[j] += o;
             mixr[j] += o;
         }
+    }
+    for (j = 0; j < n && click_env > 0.001f; j++) {   /* the tick: a triangle, gone in ~30 ms */
+        float o = (4.0f * fm_fabsf(click_ph - 0.5f) - 1.0f) * click_env * 0.25f;
+        click_ph += click_inc;
+        if (click_ph >= 1.0f)
+            click_ph -= 1.0f;
+        click_env *= 0.99773f;
+        mixl[j] += o;
+        mixr[j] += o;
     }
 }
 

@@ -49,7 +49,8 @@ fi
 for s in tests/scenarios/*.omni; do
     n=$(basename "$s" .omni)
     mkdir -p "build/scenarios/$n"
-    run "scenario-$n" build/host/omni_host "$s" "build/scenarios/$n"
+    case $n in loop*) h=omni_host ;; *) h=omni_host_jambox ;; esac
+    run "scenario-$n" build/host/$h "$s" "build/scenarios/$n"
 done
 [ $FAIL -eq 0 ] && echo "all tests passed" || echo "TESTS FAILED"
 exit $FAIL

@@ -1,0 +1,141 @@
+# Capas: a drum loop recorded over a count-in, kept to the step, undone and cleared (tempo 116)
+wait 200
+shot 01-empty.png
+expect view 9
+tap REC
+wait 1124
+shot 02-countin.png
+wait 885
+key b0 down
+wait 50
+key b0 up
+wait 493
+key b1 down
+wait 50
+key b1 up
+wait 393
+key b0 down
+wait 50
+key b0 up
+wait 523
+key b1 down
+wait 50
+key b1 up
+wait 418
+key b0 down
+wait 50
+key b0 up
+wait 533
+key b1 down
+wait 50
+key b1 up
+wait 408
+key b0 down
+wait 50
+key b0 up
+wait 508
+key b1 down
+wait 50
+key b1 up
+wait 428
+key b2 down
+wait 50
+key b2 up
+wait 235
+key b2 down
+wait 50
+key b2 up
+wait 135
+key b2 down
+wait 50
+key b2 up
+wait 265
+key b2 down
+wait 50
+key b2 up
+wait 160
+key b2 down
+wait 50
+key b2 up
+wait 275
+key b2 down
+wait 50
+key b2 up
+wait 150
+key b2 down
+wait 50
+key b2 up
+wait 250
+key b2 down
+wait 50
+key b2 up
+wait 170
+key b2 down
+wait 50
+key b2 up
+wait 235
+key b2 down
+wait 50
+key b2 up
+shot 03-recording.png
+wait 135
+key b2 down
+wait 50
+key b2 up
+wait 265
+key b2 down
+wait 50
+key b2 up
+wait 160
+key b2 down
+wait 50
+key b2 up
+wait 275
+key b2 down
+wait 50
+key b2 up
+wait 150
+key b2 down
+wait 50
+key b2 up
+wait 250
+key b2 down
+wait 50
+key b2 up
+wait 707
+expect lp0 5
+expect lp2 4
+expect lp4 20
+expect lp8 5
+expect lp12 20
+expect lp1 0
+expect lp3 0
+expect lpundo 2
+tap REC
+expect lprec 0
+shot 04-playing.png
+# EDIT: the hi-hat's time round undone
+tap EDIT
+expect lp0 1
+expect lp2 0
+expect lp4 16
+# EDIT held: cleared, and EDIT brings it back
+press EDIT
+wait 1000
+release EDIT
+expect lp0 0
+shot 05-cleared.png
+wait 1500
+tap EDIT
+expect lp0 1
+expect lp4 16
+tap PLAY
+wait 200
+expect playing 0
+shot 06-stopped.png
+# kept: the loop is the project's
+wait 5000
+reboot
+wait 200
+expect lp0 1
+expect lp4 16

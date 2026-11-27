@@ -148,6 +148,8 @@ void om_bass(int level);                       /* the bass against the chord: 0 
 void om_gate(int on);                          /* a chord pad held (1) / released (0): the chord section */
 void om_strum(int string);                     /* pluck string 0..15 */
 void om_play(int on);                          /* the rhythm: start (from its first step) / stop */
+void om_drum(int bits);                        /* hit these drums now (bits as a rhythm's: BD CL HH CY SD) */
+void om_click(int on);                         /* a tick on each beat while the rhythm runs, higher on the bar's first */
 void om_panic(void);                           /* everything quiet, now */
 /* MIDI clock in (the main loop passes it on): OM_CLK_TICK (F8), START, CONTINUE, STOP. While ticks keep
  * coming (the last within ~0.6 s) they drive the rhythm, 6 a step, and its own tempo stands aside;

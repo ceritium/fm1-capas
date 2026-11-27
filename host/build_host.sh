@@ -10,4 +10,8 @@ mkdir -p build/gen build/host
 $CC -O2 -ffp-contract=off -std=c99 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter \
     -DOM_HOST -Ifirmware/src -Ifirmware/src/dsp -Ibuild/gen -o build/host/omni_host host/omni_host.c \
     firmware/src/dsp/omni.c -lm
-echo "host: build/host/omni_host"
+# Jambox's own scenarios: booting on its Play page, with its rhythm, as they were written
+$CC -O2 -ffp-contract=off -std=c99 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter \
+    -DOM_HOST -DLP_NO_BOOT -Ifirmware/src -Ifirmware/src/dsp -Ibuild/gen -o build/host/omni_host_jambox \
+    host/omni_host.c firmware/src/dsp/omni.c -lm
+echo "host: build/host/omni_host, build/host/omni_host_jambox"
