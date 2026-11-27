@@ -150,6 +150,10 @@ void om_strum(int string);                     /* pluck string 0..15 */
 void om_play(int on);                          /* the rhythm: start (from its first step) / stop */
 void om_drum(int bits);                        /* hit these drums now (bits as a rhythm's: BD CL HH CY SD) */
 void om_click(int on);                         /* a tick on each beat while the rhythm runs, higher on the bar's first */
+/* a loop's bass, played while the rhythm is `rhythm`: a step each, 0 silence, 0x80 | n the note n (MIDI) starts,
+ * n it goes on. The app's table, read as each step begins */
+void om_layers(int rhythm, const uint8_t *bass);
+void om_bass_note(int note);                   /* the bass now: note (MIDI) held, 0 let go. Meanwhile the loop's waits */
 void om_panic(void);                           /* everything quiet, now */
 /* MIDI clock in (the main loop passes it on): OM_CLK_TICK (F8), START, CONTINUE, STOP. While ticks keep
  * coming (the last within ~0.6 s) they drive the rhythm, 6 a step, and its own tempo stands aside;

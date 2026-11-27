@@ -1,0 +1,56 @@
+# Capas, the bass: SEL, then notes on the white keys recorded to the steps, held as long as they are
+wait 200
+tap SEL
+expect lplayer 1
+tap REC
+wait 2009
+key w0 down
+wait 515
+key w0 up
+wait 560
+key w4 down
+wait 257
+key w4 up
+wait 719
+key w5 down
+wait 58
+key w5 up
+wait 987
+key w3 down
+wait 774
+key w3 up
+shot 11-bass-rec.png
+expect lb0 164
+expect lb1 36
+expect lb3 36
+expect lb4 0
+expect lb8 171
+expect lb9 43
+expect lb10 0
+expect lb16 173
+expect lb17 0
+expect lb24 169
+expect lb29 41
+expect lb30 0
+expect lb5 0
+expect lb20 0
+wait 530
+expect bass_level >0
+tap REC
+wait 437
+expect bass_level 0
+wait 388
+expect bass_level >0
+shot 12-bass.png
+# the drums' layer: the white keys strum again
+tap FX
+expect lplayer 0
+# EDIT: that time round undone
+tap EDIT
+expect lb0 0
+expect lb8 0
+tap PLAY
+wait 5000
+reboot
+wait 200
+expect lb0 0

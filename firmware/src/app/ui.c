@@ -747,8 +747,10 @@ static void button(int b)
     switch (b) {
     case B_HOME: set_view(ui.view == V_PLAY ? V_MELODY : V_PLAY); break;   /* (held: Capas) */
     case B_SEQ: set_view(V_RHYTHM); break;
-    case B_FX: set_view(V_SOUND); break;
-    case B_SEL: set_view(V_PADS); break;
+    case B_FX: ui.view == V_LOOP ? lp_layer(L_DRUMS) : set_view(V_SOUND); break;
+    case B_SEL: ui.view == V_LOOP ? lp_layer(L_BASS) : set_view(V_PADS); break;
+    case B_ENV: lp_layer(L_CHORDS); break;      /* (only there: elsewhere they change the chord) */
+    case B_LFO: lp_layer(L_MELODY); break;
     case B_GLO: set_view(ui.view == V_SETUP ? V_SETUP2 : ui.view == V_SETUP2 ? V_SETUP3 : V_SETUP); break;
     case B_EDIT:
         if (ui.view == V_LOOP)
@@ -815,6 +817,7 @@ static void button(int b)
         }
         break;
     case B_SAVE:
+        lp_save();
         if (project_save() == 0) {
             ui.dirty = 0;
             say("SAVED", 0);
@@ -943,15 +946,19 @@ static void input(void)
                 lp.home_t = plat_ms();
             if (i == B_PLAY)                   /* transport on the press */
                 button((int)i);
-        } else if (!(ui.btn_used & m) && i != B_PLAY && i != B_ENV && i != B_LFO) {
+        } else if (!(ui.btn_used & m) && i != B_PLAY && (ui.view == V_LOOP || (i != B_ENV && i != B_LFO))) {
             button((int)i);
         }
     }
     ch = keys ^ ui.keys;
     ui.keys = keys;
     for (i = 0; i < OM_NSTR; i++)              /* strings first: a strum is the fastest thing here */
-        if ((ch & keys) >> WHITE_K[i] & 1u)
+        if (ui.view == V_LOOP) {
+            if (ch >> WHITE_K[i] & 1u)
+                lp_white((int)i, (int)(keys >> WHITE_K[i] & 1u));
+        } else if ((ch & keys) >> WHITE_K[i] & 1u) {
             om_strum((int)i);
+        }
     for (i = 0; i < NPADS; i++)
         if (ch >> BLACK_K[i] & 1u) {
             if (keys >> BLACK_K[i] & 1u)
@@ -1453,6 +1460,11 @@ static void leds(void)
             b |= 1u << B_REC;
         if (lp.nundo)
             b |= 1u << B_EDIT;
+        b |= 1u << LP_LAYER_BTN[lp.layer];
+        if (lp.layer == L_BASS && proj.leds)
+            for (i = 0; i < OM_NSTR; i++)
+                if (!(ui.keys >> WHITE_K[i] & 1u))
+                    k |= 1u << WHITE_K[i];
         for (i = 0; i < LP_NPADS; i++)          /* the drums' keys lit, going dark as they sound */
             if (proj.leds && !lp_glows((int)i))
                 k |= 1u << BLACK_K[i];
@@ -1467,7 +1479,7 @@ static void leds(void)
 static void autosave(void)
 {
     uint32_t now = plat_ms(), i;
-    if (!ui.dirty || om_playing || ui.btn || ui.keys || now - ui.act_t < AUTOSAVE_QUIET || om_chord_level > 0.0f ||
+    if (!(ui.dirty || lp.dirty) || om_playing || ui.btn || ui.keys || now - ui.act_t < AUTOSAVE_QUIET || om_chord_level > 0.0f ||
         om_bass_level > 0.0f)
         return;
     for (i = 0; i < OM_NSTR; i++)
@@ -1475,7 +1487,8 @@ static void autosave(void)
             return;
     if (om_mel_level > 0.0f)
         return;
-    if (project_save() == 0) {
+    lp_save();
+    if (ui.dirty && project_save() == 0) {
         ui.dirty = 0;
         ui.saved_t = now;
     }
@@ -1490,6 +1503,7 @@ void ui_init(void)
     ui.type = proj.pad_type[proj.set][1];
     ui.inv = proj.pad_inv[proj.set][1];
     sound_chord();
+    lp_init();
 #ifndef LP_NO_BOOT
     set_view(V_LOOP);
 #endif

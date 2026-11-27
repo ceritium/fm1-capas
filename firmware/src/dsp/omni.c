@@ -201,7 +201,7 @@ void om_voicing_inv(int root, int type, int inv, int transpose, int octave, uint
 
 /* ------------------------------------------------------------ commands --- */
 enum { C_SET, C_CHORD, C_GATE, C_STRUM, C_PLAY, C_PANIC, C_CLOCK, C_PLATE, C_VOICE, C_CVOICE, C_SEQ, C_SEQTRK, C_BASS,
-       C_MEL, C_MELREC, C_DRUM, C_CLICK };
+       C_MEL, C_MELREC, C_DRUM, C_CLICK, C_BNOTE };
 #define QN 64u
 static uint32_t q[QN];
 static volatile uint32_t q_w, q_r;
@@ -230,6 +230,14 @@ void om_strum(int s) { post(C_STRUM, s, 0); }
 void om_play(int on) { post(C_PLAY, on, 0); }
 void om_drum(int bits) { post(C_DRUM, bits, 0); }
 void om_click(int on) { post(C_CLICK, on, 0); }
+void om_bass_note(int note) { post(C_BNOTE, note, 0); }
+static const uint8_t *volatile lay_bass;
+static volatile int lay_rh = -1;
+void om_layers(int rhythm, const uint8_t *bass)
+{
+    lay_bass = bass;
+    lay_rh = rhythm;
+}
 void om_panic(void) { post(C_PANIC, 0, 0); }
 void om_clock(int msg) { post(C_CLOCK, msg, 0); }
 
@@ -413,6 +421,9 @@ typedef struct {
 static cv_t chv[OM_NCHORD], bsv;
 static uint8_t bass_kind;                      /* 0 root, 1 fifth, 2 third */
 
+static uint8_t bass_live;                         /* om_bass_note: held */
+static int lay_on(void);
+
 static int bass_note(void)
 {
     const int8_t *t = OM_TYPE_TONES[type];
@@ -482,7 +493,7 @@ static void retune(void)
                 dx_pitch(&dxc[i], dx_patch(cvoice - OM_NCV), chord_n[i]);
             midi(0x91, chord_n[i], 90);
         }
-    if (bsv.st != E_OFF && bsv.note != bass_note()) {
+    if (bsv.st != E_OFF && bsv.note != bass_note() && !bass_live && !lay_on()) {
         midi(0x82, bsv.note, 0);
         bsv.note = (uint8_t)bass_note();
         bsv.inc = note_inc(bsv.note);
@@ -1046,6 +1057,27 @@ static void mel_step(const om_rhythm_t *r)
 static uint8_t click_on;
 static float click_env, click_ph, click_inc;
 
+static int lay_on(void) { return lay_bass && rh == lay_rh; }
+
+static void bass_play(int n)                     /* the loop's bass, or the player's */
+{
+    if (bsv.st != E_OFF)
+        midi(0x82, bsv.note, 0);
+    bsv.note = (uint8_t)n;
+    bsv.inc = note_inc(bsv.note);
+    bsv.v = 1.0f;
+    bsv.st = E_SUS;
+    midi(0x92, bsv.note, 100);
+}
+
+static void bass_off(void)
+{
+    if (bsv.st != E_OFF && bsv.st != E_CUT) {
+        bsv.st = E_CUT;
+        midi(0x82, bsv.note, 0);
+    }
+}
+
 static void drums_hit(uint32_t d)
 {
     int i;
@@ -1069,6 +1101,13 @@ static void do_step(void)
     if (seq_drives() && step % r->beat == 0)
         seq_beat();
     drums_hit(d);
+    if (lay_on() && !bass_live) {
+        uint8_t c = lay_bass[step & 31];
+        if (c & 0x80u)
+            bass_play(c & 0x7F);
+        else if (!c)
+            bass_off();
+    }
     if (click_on && step % r->beat == 0) {
         click_env = 1.0f;
         click_ph = 0.0f;
@@ -1438,6 +1477,13 @@ static void drain(void)
             break;
         case C_CLICK:
             click_on = (uint8_t)(a != 0);
+            break;
+        case C_BNOTE:
+            bass_live = (uint8_t)(a != 0);
+            if (a)
+                bass_play(a);
+            else
+                bass_off();
             break;
         case C_PLAY:
             if (a && !om_playing)
