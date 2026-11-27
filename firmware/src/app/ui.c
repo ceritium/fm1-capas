@@ -24,12 +24,12 @@ enum { K_PADROOT = 100, K_PADTYPE, K_LEDS, K_PLATE, K_DARK, K_VOICE, K_CVOICE, K
        K_SQSTEP, K_SQROOT, K_SQTYPE, K_SQBEATS, K_PADINV, K_BASS, K_LOAD, K_MEL, K_MDEN, K_MSEED, K_MREP, K_MRECM,
        K_NONE };
 static const uint8_t VIEW_KNOB[NVIEWS][4] = {
-    {P_VOICE1, P_VOICE2, P_SUSTAIN, P_CHORD},
+    {K_VOICE, K_CVOICE, P_SUSTAIN, P_CHORD},
     {P_RHYTHM, P_TEMPO, P_RHYVOL, P_ABC},
     {P_REVERB, P_SPACE, P_WIDTH, P_CREV},
     {K_PADROOT, K_PADTYPE, P_TRANSPOSE, K_PADINV},
     {K_PLATE, K_SHIFT, P_TUNE, P_MIDI},
-    {K_LEDS, K_DARK, K_VOICE, K_CVOICE},
+    {K_LEDS, K_DARK, P_VOICE1, P_VOICE2},
     {K_SYNC, K_BASS, K_MRECM, K_LOAD},
     {K_SQSTEP, K_SQROOT, K_SQTYPE, K_SQBEATS},
     {K_MEL, K_MDEN, K_MSEED, K_MREP},
@@ -242,7 +242,7 @@ static const char *knob_name(int k)
     if (k < P_NPARAMS)
         return om_param_info(k)->name;
     return k == K_PADROOT ? "Root" : k == K_PADTYPE ? "Type" : k == K_LEDS ? "Lights" :
-           k == K_PLATE ? "Strings" : k == K_DARK ? "Dark" : k == K_VOICE ? "Harp" : k == K_CVOICE ? "Chord" :
+           k == K_PLATE ? "Strings" : k == K_DARK ? "Dark" : k == K_VOICE ? "Sound" : k == K_CVOICE ? "Chord snd" :
            k == K_SHIFT ? "Shift" : k == K_SYNC ? "Sync start" : k == K_SQSTEP ? "Step" : k == K_SQROOT ? "Root" :
            k == K_SQTYPE ? "Type" : k == K_SQBEATS ? "Beats" : k == K_PADINV ? "Invert" : k == K_BASS ? "Bass" :
            k == K_LOAD ? "Load" : k == K_MEL ? "Melody" : k == K_MDEN ? "Density" : k == K_MSEED ? "Seed" :
@@ -293,10 +293,18 @@ static void knob_text(int k, char *b)
                 *b++ = '-';
             itoa_u((uint32_t)(v < 0 ? -v : v), b);
         }
-    } else if (k == K_VOICE || k == K_CVOICE) {
-        const char *n = k == K_VOICE ? om_voice_name(v) : om_cvoice_name(v);
-        while ((*b++ = *n++))
-            ;
+    } else if (k == K_VOICE || k == K_CVOICE) {   /* a number: the name is too long here, it shows by the chord */
+        int dx = v - (k == K_VOICE ? OM_NSV : OM_NCV);
+        if (dx < 0) {
+            b[0] = 'O';
+            b[1] = 'M';
+            b[2] = 0;
+        } else if (dx < OM_NDX) {                /* the editor's bank */
+            *b++ = 'U';
+            itoa_u((uint32_t)dx + 1u, b);
+        } else {
+            itoa_u((uint32_t)(dx - OM_NDX) + 1u, b);
+        }
     } else if (k == K_LOAD) {
         itoa_u((uint32_t)v, b);
         while (*b)
@@ -1214,6 +1222,8 @@ static void draw_pads(int32_t y0)
     }
 }
 
+#define JX_SND_X 96                                 /* where the Play page names the sounds (src/jx_guide.c too) */
+#define JX_SND_Y 18
 static void draw_main(void)
 {
     char name[16], notes[24];
@@ -1224,7 +1234,7 @@ static void draw_main(void)
              (uint32_t)proj.par[P_TRANSPOSE] << 8 | (uint32_t)(om_chord_level * 8.0f));
     for (s = 0; s < NPADS; s++)
         h = hash(h, proj.pad_root[proj.set][s] | proj.pad_type[proj.set][s] << 4 | proj.pad_inv[proj.set][s] << 8);
-    h = hash(h, proj.set | proj.plate << 8);
+    h = hash(h, proj.set | proj.plate << 8 | (uint32_t)proj.voice << 16 | (uint32_t)proj.cvoice << 24);
     if (ui.view == V_MELODY)
         h = hash(h, om_mel_note | (uint32_t)(om_mel_level > 0.2f) << 8 | (uint32_t)proj.mel << 9);
     if (ui.view == V_RHYTHM)
@@ -1250,6 +1260,7 @@ static void draw_main(void)
         name[str_len_(name) - str_len_(tn)] = 0;        /* the root, big; the type beside it */
         x = cv_text(x, 4, &FONT_L, name, c);
         x = cv_text(x + 2, 16, &FONT_B, tn, c);
+        int32_t chord_end = x + (ui.inv > INV_ROOT ? 26 : 0);
         om_voicing_inv(ui.root, ui.type, ui.inv, proj.par[P_TRANSPOSE], proj.par[P_OCTAVE], hp, cn, &bn);
         if (ui.inv > INV_ROOT) {                        /* an inversion: its bass note, C/E */
             char sl[4] = "/";
@@ -1302,6 +1313,11 @@ static void draw_main(void)
         } else if (proj.plate) {
             const char *m = proj.plate == PL_CHORD ? "REL SCALE" : proj.plate == PL_LINEAR ? "LINEAR" : "SCALE";
             cv_text(x - 6 - text_w(&FONT_XS, m), 1, &FONT_XS, m, K_HARP);
+        }
+        if (ui.view == V_PLAY) {                    /* the sounds: the strings' over the chord's */
+            int32_t sx = chord_end + 10 > JX_SND_X ? chord_end + 10 : JX_SND_X;
+            cv_text(sx, JX_SND_Y, &FONT_XS, om_voice_name(proj.voice), K_HARP);
+            cv_text(sx, JX_SND_Y + 13, &FONT_XS, om_cvoice_name(proj.cvoice), K_CHORD);
         }
     }
     if (ui.view == V_RHYTHM)

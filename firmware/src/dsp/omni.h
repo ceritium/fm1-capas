@@ -81,17 +81,18 @@ void om_chord_inv(int root, int type, int inv);
 #define OM_NDX 32
 #define OM_DX_BYTES 128
 #define OM_DX_POLY 9
+#define OM_NFX 64                              /* built-in sounds (jx_factory.h), after the bank's */
 extern const uint8_t (*volatile om_dx_tab)[OM_DX_BYTES];
 int om_voice_ok(int i);
 int om_cvoice_ok(int i);
 /* the strings' voice: 0 the OM's harp (Voice 1 + Voice 2), 1.. a patch of the bank (Voice 1: its level) */
 #define OM_NSV 1                               /* (what it comes with: the harp) */
-#define OM_NVOICES (OM_NSV + OM_NDX)
+#define OM_NVOICES (OM_NSV + OM_NDX + OM_NFX)
 const char *om_voice_name(int i);
 void om_voice(int i);
 /* the chord's voice: 0 the OM's organ, 1.. a patch of the bank (the bass stays as it is) */
 #define OM_NCV 1
-#define OM_NCVOICES (OM_NCV + OM_NDX)
+#define OM_NCVOICES (OM_NCV + OM_NDX + OM_NFX)
 const char *om_cvoice_name(int i);
 void om_cvoice(int i);
 /* the strum plate: PL_TRIAD the chord's tones, or a scale (PL_*); shift: the chord's scale moved along the

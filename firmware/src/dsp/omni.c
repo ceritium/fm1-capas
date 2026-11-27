@@ -318,20 +318,22 @@ static inline float fm_osc(uint32_t ph)
 #include "om_dx.h"
 static dxv_t dxs[NV], dxc[OM_NCHORD];          /* the strings and the chord's notes as a DX7's voices */
 static uint32_t str_age[NV], str_clock;        /* when each string was plucked */
+#include "jx_factory.h"
+_Static_assert(JX_NFACTORY == OM_NFX, "jx_factory.h: OM_NFX sounds");
+static const uint8_t *dx_patch(int i) { return i < OM_NDX ? om_dx_tab[i] : JX_FACTORY[i - OM_NDX]; }
 static int dx_has(int i)
 {
     const uint8_t (*t)[OM_DX_BYTES] = om_dx_tab;
-    return t && i >= 0 && i < OM_NDX && dx_ok(t[i]);
+    return i >= OM_NDX ? i < OM_NDX + OM_NFX : t && i >= 0 && dx_ok(t[i]);
 }
 static const char *dx_name(int i)              /* as the patch is named (until the next call) */
 {
     static char b[11];
-    const uint8_t (*t)[OM_DX_BYTES] = om_dx_tab;
     int k, n = 0;
     if (!dx_has(i))
         return "-";
     for (k = 0; k < 10; k++) {
-        char c = (char)t[i][118 + k];
+        char c = (char)dx_patch(i)[118 + k];
         b[k] = c < 32 || c > 126 || c == 92 ? ' ' : c;
         if (b[k] != ' ')
             n = k + 1;
@@ -357,7 +359,7 @@ static void dx_strum(str_t *v, int s, int n)
     if (live >= OM_DX_POLY && old >= 0)
         str[old].v = 0.0f;
     str_age[s] = ++str_clock;
-    dx_on(&dxs[s], om_dx_tab[voice - OM_NSV], n, !v->on);
+    dx_on(&dxs[s], dx_patch(voice - OM_NSV), n, !v->on);
     v->kd = fm_exp2f(-1.442695f * 4.6f / (0.6f * fm_exp2f(0.0432f * (float)par[P_SUSTAIN]) * OM_SR));
 }
 
@@ -425,7 +427,7 @@ static void chord_cmd(char c)
             if (chv[i].st != E_OFF)
                 midi(0x81, chv[i].note, 0);
             if (DXC) {
-                dx_on(&dxc[i], om_dx_tab[cvoice - OM_NCV], chord_n[i], chv[i].st == E_OFF);
+                dx_on(&dxc[i], dx_patch(cvoice - OM_NCV), chord_n[i], chv[i].st == E_OFF);
             }
             chv[i].note = chord_n[i];
             chv[i].inc = note_inc(chord_n[i]);
@@ -475,7 +477,7 @@ static void retune(void)
             chv[i].note = chord_n[i];
             chv[i].inc = note_inc(chord_n[i]);
             if (DXC)
-                dx_pitch(&dxc[i], om_dx_tab[cvoice - OM_NCV], chord_n[i]);
+                dx_pitch(&dxc[i], dx_patch(cvoice - OM_NCV), chord_n[i]);
             midi(0x91, chord_n[i], 90);
         }
     if (bsv.st != E_OFF && bsv.note != bass_note()) {

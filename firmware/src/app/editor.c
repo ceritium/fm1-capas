@@ -7,7 +7,8 @@
  *
  * A request the device does not understand, or with a value out of range, gets no reply. */
 enum { ED_INFO = 1, ED_STATE, ED_SETS, ED_PAD, ED_SET, ED_PUT, ED_SETS2, ED_RHY, ED_RHYPUT, ED_RHYSEL, ED_RSTATE,
-       ED_PLAY, ED_DX, ED_DXPUT, ED_DXUSE };
+       ED_PLAY, ED_DX, ED_DXPUT, ED_DXUSE, ED_GUIDE };
+#define ED_GPAGE 150u                            /* GUIDE: text bytes a reply (54 packets of the queue's 64) */
 #define ED_PROTO 4u                              /* 2: how a chord lies (INV_*), in its type byte's bits 4, 5; */
                                                  /* 3: the rhythms; 4: the DX7 bank */
 #define ED_RHY_N (2u + OM_RHY_NAME + 96u)        /* a rhythm on the wire: steps, beat, name, 32 x (drums, bass, chord) */
@@ -58,6 +59,8 @@ static void ed_follow(void)
         sound_chord();
     }
 }
+
+#include "jx_guide.c"
 
 void ed_service(void)
 {
@@ -282,6 +285,30 @@ void ed_service(void)
         ed_begin(cmd);
         ed_b(0);
         break;
+    case ED_GUIDE: {                             /* page: 0 takes the screen as it is now, then pages 1.. of it */
+        static uint32_t g_len, g_sig;
+        uint32_t np;
+        if (n != 1u)
+            return;
+        if (a[0] == 0u) {
+            const char *t = jx_guide();
+            g_len = (uint32_t)str_len_(t);
+            g_sig = 2166136261u;                 /* FNV-1a: the page asks again only when it changed */
+            for (i = 0; i < g_len; i++)
+                g_sig = (g_sig ^ (uint8_t)t[i]) * 16777619u;
+        }
+        np = g_len ? (g_len + ED_GPAGE - 1u) / ED_GPAGE : 1u;
+        if (a[0] >= np)
+            return;
+        ed_begin(cmd);
+        ed_b(a[0]);
+        ed_b(np);
+        for (i = 0; i < 4u; i++)
+            ed_b(g_sig >> (7u * i));
+        for (i = a[0] * ED_GPAGE; i < g_len && i < (a[0] + 1u) * ED_GPAGE; i++)
+            ed_b((uint8_t)jg_buf[i]);
+        break;
+    }
     default:
         return;
     }
