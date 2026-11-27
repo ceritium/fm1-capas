@@ -29,7 +29,7 @@ and the installer can put the stock firmware back.
 | REC | Record into the layer chosen, as the loop goes round (stopped: it counts a bar in first). Each time round that adds something is one undo. |
 | Black keys | The drums (kick, snare, hi-hat, claves, cymbal), or on the chords layer the chords C, F, G, Am and Dm. |
 | White keys | The bass and the melody, in C major. |
-| SEQ | Edit step by step: OCT− / OCT+ or ALGORITHM move the cursor, a key puts its note or drum there, and held while the cursor moves it makes the note longer. SEQ again leaves. |
+| OCT− / OCT+ | Edit step by step: the first press starts editing (as SEQ does), then they move the cursor, and repeat while held; so does ALGORITHM. A key puts its note or drum at the cursor, and held while the cursor moves it makes the note longer. SEQ leaves. |
 | EDIT | Undo; held, clears the layer. |
 | SELECT | The song's tempo (Jambox's own is kept apart). |
 | PRESET | The song, 1 to 12. Hold SAVE while turning it to copy this song to another: the screen says whether that one is empty, and letting SAVE go copies it. |
