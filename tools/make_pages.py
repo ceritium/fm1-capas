@@ -103,8 +103,8 @@ uninstalls the way Felucca and X0X do, and the installer can put M-VAVE's own fi
 <tr><td>EDIT</td><td>Undo; held, clears the layer.</td></tr>
 <tr><td>OCT− · OCT+</td><td>Edit step by step: the first press starts editing, then they move the cursor (and repeat while held); so does ALGORITHM. A key puts its note or drum at the cursor, and held while the cursor moves it makes the note longer. SEQ leaves.</td></tr>
 <tr><td>SELECT</td><td>The song's tempo.</td></tr>
-<tr><td>PRESETS</td><td>The song. Hold SAVE while turning it to copy this song to another.</td></tr>
-<tr><td>GLO</td><td>The song's next part (A to E): at once when stopped, from the loop's top while it plays. GLO + a black key picks that part. SAVE + GLO copies this part into the first empty one; GLO + EDIT clears it.</td></tr>
+<tr><td>PRESETS</td><td>The song, 1 to 5. Hold SAVE while turning it to copy this song to another.</td></tr>
+<tr><td>GLO</td><td>The song's next part (A to E): at once when stopped, from the loop's top while it plays (GLO blinks meanwhile; asked again, at once). It goes no further than the first empty part. GLO + a black key picks that part. SAVE + GLO copies this part into the first empty one; GLO + EDIT clears it (EDIT undoes).</td></tr>
 <tr><td>ARP</td><td>The chords as an arpeggio, a note a step: up, down, up and down, off. Held with a black key, an effect while you hold it: stutter, under water, slow, echo, no drums.</td></tr>
 <tr><td>HOME</td><td>Jambox FM-1's pages: its chord harp, rhythms and sequencer. HOME held comes back.</td></tr>
 </table>
@@ -115,7 +115,7 @@ uninstalls the way Felucca and X0X do, and the installer can put M-VAVE's own fi
   <li><b>FX: the layer.</b> Layer, its level, its sound (drum kits, bass sounds, 64 built-in sounds), reverb.</li>
   <li><b>SEL: how the layer plays.</b> Octave (the drums: tuning), brightness, length (shorter dies away while held, longer rings on after), echo.</li>
   <li><b>ENV: the levels.</b> Drums, bass, chords, melody.</li>
-  <li><b>LFO: the song.</b> Tempo, swing, key (all but the drums), and A and B taking turns by themselves.</li>
+  <li><b>LFO: the song.</b> Tempo, swing, key (all but the drums), and En orden: the parts that hold something take turns by themselves, a time round each.</li>
 </ul>
 
 <h2>Jambox FM-1's pages</h2>
