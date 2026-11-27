@@ -246,7 +246,7 @@ static int8_t stut_at = -1;
 static uint8_t arp_held, arp_i, arp_v;            /* the arpeggio: a chord held, its next note, voice */
 static float fx_lpa = 1.0f, fx_lpl, fx_lpr, fx_eco, fx_dg = 1.0f;
 static float lay_cg = 1.0f, lay_mg = 1.1f;      /* om_lay_level */
-void om_lay_part(int now) { post(C_LPART, now, 0); }
+void om_lay_part(int p, int now) { post(C_LPART, now, p); }
 void om_lay_fx(int mask) { post(C_LFX, mask, 0); }
 void om_layers(int rhythm, uint8_t *drum, uint8_t *bass, uint8_t *chord, uint8_t *mel, uint8_t *other, uint8_t *part)
 {
@@ -1219,19 +1219,33 @@ static void arp_note(void)                       /* the arpeggio's next note: th
     midi(0x91, n[k], 90);
 }
 
-static void lay_swap(void)                       /* the other part in, this one out */
+static void lay_goto(int p)                       /* part p into the tables: the parts rotated round */
 {
-    uint8_t *t[4] = {lay_drum, lay_bass, lay_chord, lay_mel}, x;
-    int l, i;
-    if (!lay_other || !lay_drum || !lay_chord || !lay_mel)
+    uint8_t *t[4] = {lay_drum, lay_bass, lay_chord, lay_mel}, *o = lay_other, x;
+    int l, i, k, n;
+    if (!o || !lay_drum || !lay_bass || !lay_chord || !lay_mel || p < 0 || p >= OM_NPART)
         return;
-    for (l = 0; l < 4; l++)
-        for (i = 0; i < 32; i++) {
-            x = t[l][i];
-            t[l][i] = lay_other[32 * l + i];
-            lay_other[32 * l + i] = x;
-        }
-    *lay_partp ^= 1u;
+    for (n = (p - *lay_partp + OM_NPART) % OM_NPART; n > 0; n--) {
+        for (l = 0; l < 4; l++)
+            for (i = 0; i < 32; i++) {
+                x = t[l][i];
+                t[l][i] = o[32 * l + i];
+                for (k = 0; k < OM_NPART - 2; k++)
+                    o[128 * k + 32 * l + i] = o[128 * (k + 1) + 32 * l + i];
+                o[128 * (OM_NPART - 2) + 32 * l + i] = x;
+            }
+        *lay_partp = (uint8_t)((*lay_partp + 1) % OM_NPART);
+    }
+}
+
+static int lay_turn(void)                        /* by turns: the next part that holds something */
+{
+    int k, i;
+    for (k = 0; k < OM_NPART - 1; k++)
+        for (i = 0; i < 128; i++)
+            if (lay_other[128 * k + i])
+                return (*lay_partp + 1 + k) % OM_NPART;
+    return *lay_partp;
 }
 
 static void lay_chord_off(void)
@@ -1320,8 +1334,8 @@ static void do_step(void)
     om_step = (uint8_t)step;
     if (++step >= r->len) {
         step = 0;
-        if (lay_on() && om_lay_next != lay_turns)   /* the other part, from the top */
-            lay_swap();
+        if (lay_on() && lay_other && (om_lay_next || lay_turns))   /* another part, from the top */
+            lay_goto(om_lay_next ? om_lay_next - 1 : lay_turn());
         om_lay_next = 0;
         if (rh_next != rh) {                     /* a new rhythm starts on the bar */
             rh = rh_next;
@@ -1704,11 +1718,13 @@ static void drain(void)
                 mel_let_go();
             break;
         case C_LPART:
-            if (a || !om_playing || !lay_on()) {
-                lay_swap();
+            if (!lay_partp || b == *lay_partp) {
+                om_lay_next = 0;
+            } else if (a || !om_playing || !lay_on() || om_lay_next == b + 1) {
+                lay_goto(b);
                 om_lay_next = 0;
             } else {
-                om_lay_next ^= 1u;
+                om_lay_next = (uint8_t)(b + 1);
             }
             break;
         case C_LFX:

@@ -1,4 +1,4 @@
-# Capas, the songs: PRESET picks one of twelve, each with its tempo; SAVE held and PRESET turned copies one
+# Capas, the songs: PRESET picks one of five, each with its tempo; SAVE held and PRESET turned copies one
 wait 200
 expect lsong 0
 tap FX
@@ -24,7 +24,7 @@ expect lpundo 0
 spin PRESET 1
 expect tempo 100
 spin PRESET 20
-expect lsong 11
+expect lsong 4
 spin PRESET -30
 expect lsong 0
 # the first copied to the fifth

@@ -73,6 +73,7 @@ static const uint16_t PAL[2][KI_N] = {
 static struct {
     uint8_t view;
     uint32_t btn, keys, btn_used;
+    uint8_t glo_pads;                            /* Capas: black keys down that picked a part (GLO held) */
     uint32_t enc_t[NE];
     int8_t pad;                        /* the chord button sounding (or held), -1 none, -2 a chord from MIDI, */
                                        /* -3 one from the sequence */
@@ -690,6 +691,10 @@ static void pad_down(int p)
         if (b >> B_ARP & 1u) {
             ui.btn_used |= 1u << B_ARP;
             lp_fx(p, 1);
+        } else if (b >> B_GLO & 1u) {           /* GLO held: that part */
+            ui.btn_used |= 1u << B_GLO;
+            ui.glo_pads |= (uint8_t)(1u << p);
+            lp_part(p);
         } else {
             lp_pad(p, 1);
         }
@@ -736,7 +741,9 @@ static void pad_up(int p)
     if (ui.npads_down)
         ui.npads_down--;
     if (ui.view == V_LOOP) {
-        if (lp.fx >> p & 1u)
+        if (ui.glo_pads >> p & 1u)
+            ui.glo_pads &= (uint8_t)~(1u << p);
+        else if (lp.fx >> p & 1u)
             lp_fx(p, 0);
         else
             lp_pad(p, 0);
@@ -796,7 +803,7 @@ static void button(int b)
     case B_SEL: if (ui.view != V_LOOP) set_view(V_PADS); break;
     case B_GLO:
         if (ui.view == V_LOOP) {
-            lp_part();
+            lp_part(-1);
             break;
         }
         set_view(ui.view == V_SETUP ? V_SETUP2 : ui.view == V_SETUP2 ? V_SETUP3 : V_SETUP); break;
@@ -999,6 +1006,10 @@ static void input(void)
                 ui.btn_used |= m | 1u << B_SAVE;
                 lp_part_copy();
             }
+            if (ui.view == V_LOOP && i == B_EDIT && (btn >> B_GLO & 1u)) {
+                ui.btn_used |= m | 1u << B_GLO;
+                lp_part_clear();
+            }
             if (ui.view == V_LOOP && (i == B_FX || i == B_SEL || i == B_ENV || i == B_LFO)) {
                 ui.btn_used |= m;
                 lp_page(i == B_FX ? LP_PLAYER : i == B_SEL ? LP_PSET : i == B_ENV ? LP_PMIX : LP_PSONG);
@@ -1133,9 +1144,8 @@ static void draw_header(void)
                                                        ui.dirty << 4 | (uint32_t)msg << 5 | proj.seq_on << 6 | proj.seq_trk << 8 |
                                                        om_seq_trk << 12),
                       (uint32_t)proj.par[P_RHYTHM] << 8 | (uint32_t)proj.par[P_TEMPO] | (uint32_t)om_ext << 20 |
-                          (uint32_t)om_rec << 21 | (uint32_t)bank.cur << 22 | (uint32_t)song.part << 27 |
-                          (uint32_t)om_lay_next << 28);
-    h = hash(h, song.tempo);
+                          (uint32_t)om_rec << 21 | (uint32_t)bank.cur << 22);
+    h = hash(h, song.tempo | (uint32_t)song.part << 8 | (uint32_t)om_lay_next << 12);
     if (om_rec)
         h = hash(h, om_rec_pos | (uint32_t)om_rec_len << 8 | (uint32_t)om_rec_beat << 16);
     if (msg)
@@ -1563,7 +1573,7 @@ static void leds(void)
         if (om_lay_next ? (ui.frame / 4u) & 1u : song.part)   /* B: lit; waiting for the top: blinking */
             b |= 1u << B_GLO;
         b |= 1u << (lp.page == LP_PLAYER ? B_FX : lp.page == LP_PSET ? B_SEL : lp.page == LP_PMIX ? B_ENV : B_LFO);
-        if (lp.rec == 2 || (lp.rec == 1 && (ui.frame / 4u) & 1u))
+        if (lp.rec == 2 || (lp.rec == 1 && (ui.frame / 4u) & 1u))   /* waiting for the first note: blinking */
             b |= 1u << B_REC;
         if (lp.nundo)
             b |= 1u << B_EDIT;

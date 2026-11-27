@@ -469,8 +469,13 @@ static int expect(const char *what, const char *val)
         got = song.arp;
     else if (!strcmp(what, "lfx"))
         got = lp.fx;
-    else if (!strncmp(what, "lpb", 3))           /* the other part's drums at step N */
-        got = song.pb[0][atoi(what + 3) % (int)LP_STEPS];
+    else if (!strncmp(what, "lpd", 3))           /* lpdBN: part B's drums at step N */
+        got = song_tab(&song, (what[3] - 'A') % LP_NPART, L_DRUMS)[atoi(what + 4) % (int)LP_STEPS];
+    else if (!strcmp(what, "lpfull")) {          /* the parts holding something, a bit each */
+        int p;
+        for (got = 0, p = 0; p < LP_NPART; p++)
+            got |= !part_empty(&song, p) << p;
+    }
     else if (!strcmp(what, "lpedit"))            /* editing step by step, and the cursor */
         got = lp.edit;
     else if (!strcmp(what, "lpcur"))
@@ -671,15 +676,17 @@ int main(int argc, char **argv)
             printf("\n");
         } else if (!strcmp(cmd, "expect"))
             fails += expect(a, b);
-        else if (!strcmp(cmd, "oldsongs")) {       /* the songs kept as Capas 0.1.6 (format 3) or 0.1.7 (4) did */
+        else if (!strcmp(cmd, "oldsongs")) {       /* the saved songs as Capas 0.1.6 (format 3), 0.1.7 (4) or 0.1.8
+                                                    * (5: twelve songs, part A shown) kept them */
             uint8_t *o = (uint8_t *)store[OBJ_SONG];
-            uint32_t i, f = (uint32_t)atoi(a), sz = f == 3 ? SONG3_SIZE : SONG4_SIZE;
+            uint32_t i, f = (uint32_t)atoi(a), sz = f == 3 ? SONG3_SIZE : f == 4 ? SONG4_SIZE : SONG5_SIZE;
             for (i = 0; i < LP_NSONG; i++) {
                 memmove(o + i * sz, o + i * sizeof(song_t), sz);
                 memcpy(o + i * sz + 4, &f, 4);
             }
-            o[LP_NSONG * sz] = bank.cur;
-            store_len[OBJ_SONG] = (int)(LP_NSONG * sz + 4u);
+            memset(o + LP_NSONG * sz, 0, (LP_ONSONG - LP_NSONG) * sz);
+            o[LP_ONSONG * sz] = bank.cur;
+            store_len[OBJ_SONG] = (int)(LP_ONSONG * sz + 4u);
         } else if (!strcmp(cmd, "reboot")) {
             memset(&proj, 0, sizeof proj);
             boot();

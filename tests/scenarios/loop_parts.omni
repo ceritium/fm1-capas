@@ -1,6 +1,11 @@
-# Capas: GLO the other part (while it plays: at the loop's top), SAVE + GLO copies it, A y B by turns; ARP the
-# arpeggio, held with a black key an effect; the song's tempo its own
+# Capas: five parts. GLO the next one (no further than the first empty one), GLO + a black key that part (while it
+# plays: at the loop's top; asked again, now), SAVE + GLO this part into the first empty one, GLO + EDIT clears it,
+# "En orden" by turns; ARP the arpeggio, held with a black key an effect; the song's tempo its own
 wait 200
+expect lpart 0
+# all empty: GLO stays on A
+tap GLO
+wait 50
 expect lpart 0
 tap SEQ
 key b0 down
@@ -11,77 +16,134 @@ tap GLO
 wait 50
 expect lpart 1
 expect lp0 0
-expect lpb0 1
+expect lpdA0 1
+# B empty: back to A
+tap GLO
+wait 50
+expect lpart 0
+tap GLO
+wait 50
+expect lpart 1
 tap SEQ
 spin ALGO 2
 key b1 down
 key b1 up
 tap SEQ
 expect lp2 16
+# B holds something: on to C, empty, then back to A
+tap GLO
+wait 50
+expect lpart 2
 tap GLO
 wait 50
 expect lpart 0
 expect lp0 1
 expect lp2 0
-# playing: at the top
+expect lpfull 3
+# GLO + a black key: that part
+press GLO
+key b1 down
+key b1 up
+release GLO
+wait 50
+expect lpart 1
+expect lp2 16
+press GLO
+key b4 down
+key b4 up
+release GLO
+wait 50
+expect lpart 4
+press GLO
+key b0 down
+key b0 up
+release GLO
+wait 50
+expect lpart 0
+# playing: at the top; asked again, now; the one playing: none waits
 tap PLAY
 wait 300
 tap GLO
 wait 50
-expect lpnext 1
+expect lpnext 2
 expect lpart 0
 wait 4200
 expect lpnext 0
 expect lpart 1
 expect lp2 16
-tap GLO
+press GLO
+key b0 down
+key b0 up
+release GLO
 wait 50
-tap GLO
+expect lpnext 1
+press GLO
+key b1 down
+key b1 up
+release GLO
 wait 50
 expect lpnext 0
-wait 4200
 expect lpart 1
+press GLO
+key b0 down
+key b0 up
+key b0 down
+key b0 up
+release GLO
+wait 50
+expect lpnext 0
+expect lpart 0
 shot 19-part.png
 # undone: into the part it was taken from
 tap SEQ
 key b2 down
 key b2 up
 tap SEQ
+expect lp2 4
 tap GLO
 wait 4200
-expect lpart 0
+expect lpart 1
 tap EDIT
 wait 50
-expect lpb2 16
-expect lpb3 0
+expect lpdA2 0
+expect lp2 16
 tap PLAY
-# SAVE + GLO: this part into the other
-tap GLO
-wait 50
-expect lpart 1
+# SAVE + GLO: this part into the first empty one, and there
 press SAVE
 tap GLO
 release SAVE
 wait 50
-expect lpart 1
-expect lpb2 16
-expect lpb0 0
-# by turns
+expect lpart 2
+expect lp2 16
+expect lpfull 7
+# GLO + EDIT: the part cleared, EDIT undoes it
+press GLO
+tap EDIT
+release GLO
+wait 50
+expect lpart 2
+expect lpfull 3
+tap EDIT
+wait 50
+expect lpfull 7
+expect lp2 16
+# in order, by turns
+press GLO
+key b0 down
+key b0 up
+release GLO
+wait 50
+expect lpart 0
 tap LFO
 spin K4 1
 expect lknob3 1
-tap SEQ
-key b0 down
-key b0 up
-tap SEQ
-expect lp2 17
 tap PLAY
 wait 4200
-expect lpart 0
-expect lp2 16
-wait 4140
 expect lpart 1
-expect lp2 17
+wait 4140
+expect lpart 2
+wait 4140
+expect lpart 0
 tap PLAY
 spin K4 -1
 # the arpeggio
@@ -123,22 +185,47 @@ tap PLAY
 spin SELECT 4
 expect tempo 120
 expect jtempo 116
+# song 3 holds something (a chord), song 2 nothing
+spin PRESET 2
+tap SEQ
+key b0 down
+key b0 up
+tap SEQ
+spin PRESET -2
+expect lsong 0
 wait 5000
 reboot
 wait 200
-expect lpart 1
-expect lp2 17
-expect lpb2 16
+expect lpart 0
+expect lp0 1
+expect lpdB2 16
+expect lpdC2 16
 expect larp 1
 expect tempo 120
 expect jtempo 116
-# kept by 0.1.7: the part shown is the song (A), no B
+# kept by 0.1.8: twelve songs, A and B; the first five that hold something kept, C to E empty
+oldsongs 5
+reboot
+wait 200
+expect lsong 0
+expect lpart 0
+expect lp0 1
+expect lpdB2 16
+expect lpdC2 0
+expect lpfull 3
+expect tempo 120
+spin PRESET 1
+expect lsong 1
+expect lpfull 1
+spin PRESET -1
+wait 5000
+# kept by 0.1.7: the part shown is the song (A), nothing else
 oldsongs 4
 reboot
 wait 200
 expect lpart 0
-expect lp2 17
-expect lpb2 0
+expect lp0 1
+expect lpfull 1
 expect tempo 120
 tap HOME
 wait 50

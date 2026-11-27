@@ -1,13 +1,17 @@
-# Capas: a drum loop recorded over a count-in, kept to the step, undone and cleared (tempo 116)
+# Capas: a drum loop recorded from the first hit (REC stopped waits for it), kept to the step, undone and cleared (tempo 116)
 wait 200
 shot 01-empty.png
 expect view 9
 tap REC
 wait 1124
-shot 02-countin.png
+expect lprec 1
+expect playing 0
+shot 02-waiting.png
 wait 885
 key b0 down
 wait 50
+expect playing 1
+expect lprec 2
 key b0 up
 wait 493
 key b1 down

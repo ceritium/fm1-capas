@@ -3,7 +3,7 @@
 Capas is a looper for kids on the M-VAVE FM-1, built on [Jambox FM-1](https://github.com/RayDNoper/fm1-jambox).
 A song is four layers over a loop of 32 steps (two bars): drums, bass, chords and melody. You record them one at
 a time while the loop plays, or put the notes in step by step, and change how each one sounds with the knobs.
-There are twelve songs, each with two parts (A and B), and everything is kept on the FM-1 as you go.
+There are five songs, each with five parts (A to E), and everything is kept on the FM-1 as you go.
 
 ![A song: drums, bass, chords and melody over two bars](docs/img/capas-song.png) ![The settings page: how the bass plays](docs/img/capas-settings.png)
 
@@ -26,14 +26,14 @@ and the installer can put the stock firmware back.
 | | |
 |---|---|
 | PLAY | The loop, on and off. |
-| REC | Record into the layer chosen, as the loop goes round (stopped: it counts a bar in first). Each time round that adds something is one undo. |
+| REC | Record into the layer chosen, as the loop goes round (stopped: it waits for your first note, and the loop starts with it). Each time round that adds something is one undo. |
 | Black keys | The drums (kick, snare, hi-hat, claves, cymbal), or on the chords layer the chords C, F, G, Am and Dm. |
 | White keys | The bass and the melody, in C major. |
 | OCT− / OCT+ | Edit step by step: the first press starts editing (as SEQ does), then they move the cursor, and repeat while held; so does ALGORITHM. A key puts its note or drum at the cursor, and held while the cursor moves it makes the note longer. SEQ leaves. |
 | EDIT | Undo; held, clears the layer. |
 | SELECT | The song's tempo (Jambox's own is kept apart). |
-| PRESET | The song, 1 to 12. Hold SAVE while turning it to copy this song to another: the screen says whether that one is empty, and letting SAVE go copies it. |
-| GLO | The song's other part: at once when stopped, from the loop's top while it plays (GLO blinks meanwhile; GLO again cancels). GLO is lit on part B. SAVE + GLO copies this part into the other. |
+| PRESET | The song, 1 to 5. Hold SAVE while turning it to copy this song to another: the screen says whether that one is empty, and letting SAVE go copies it. |
+| GLO | The song's next part (A to E), no further than the first empty one: at once when stopped, from the loop's top while it plays (GLO blinks meanwhile; asked again, at once). GLO + a black key picks that part. GLO is lit on B to E. SAVE + GLO copies this part into the first empty one; GLO + EDIT clears it (EDIT undoes). |
 | ARP | The chords as an arpeggio, a note a step: up, down, up and down, off. |
 | ARP held + a black key | An effect while you hold it: stutter (two steps over and over), under water (a low pass), slow (steps twice as long), echo (everything into the reverb), no drums. |
 
@@ -46,7 +46,7 @@ FX, SEL, ENV and LFO pick what the four knobs do; the button of the page in use 
 | FX: the layer | Layer (drums, bass, chords, melody) | Its level | Its sound (drum kits, bass sounds, 64 built-in sounds) | Reverb |
 | SEL: how the layer plays | Octave (the drums: tuning in semitones) | Brightness | Length: shorter dies away while held, longer rings on after | Echo |
 | ENV: the levels | Drums | Bass | Chords | Melody |
-| LFO: the song | Tempo | Swing | Key (all but the drums) | A y B: the parts take turns, a time round each |
+| LFO: the song | Tempo | Swing | Key (all but the drums) | En orden: the parts that hold something take turns, a time round each |
 
 Each song keeps its layers, sounds, levels, settings and tempo.
 

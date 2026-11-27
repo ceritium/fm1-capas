@@ -78,7 +78,7 @@ ul.pages b { color: var(--teal); }
 <h1>Capas</h1>
 <p class="lede">A looper for kids on the M-VAVE FM-1. A song is four layers over a loop of 32 steps (two bars):
 drums, bass, chords and melody. Record them one at a time while the loop plays, or put the notes in step by step,
-and change how each one sounds with the knobs. There are twelve songs, each with two parts (A and B), kept on the FM-1 as you go.</p>
+and change how each one sounds with the knobs. There are five songs, each with five parts (A to E), kept on the FM-1 as you go.</p>
 <div class="shots">
   <img src="img/capas-song.png" width="240" height="240" alt="Capas's screen: a song's drums, bass, chords and melody over two bars">
   <img src="img/capas-settings.png" width="240" height="240" alt="Capas's settings page: how the bass plays">
@@ -99,12 +99,12 @@ uninstalls the way Felucca and X0X do, and the installer can put M-VAVE's own fi
 <tr><td>Black keys</td><td>The drums (kick, snare, hi-hat, claves, cymbal), or on the chords layer the chords C, F, G, Am and Dm.</td></tr>
 <tr><td>White keys</td><td>The bass and the melody, in C major.</td></tr>
 <tr><td>PLAY</td><td>The loop, on and off.</td></tr>
-<tr><td>REC</td><td>Record into the layer as the loop goes round (stopped: it counts a bar in first). Each time round that adds something is one undo.</td></tr>
+<tr><td>REC</td><td>Record into the layer as the loop goes round (stopped: it waits for your first note, and the loop starts with it). Each time round that adds something is one undo.</td></tr>
 <tr><td>EDIT</td><td>Undo; held, clears the layer.</td></tr>
 <tr><td>OCT− · OCT+</td><td>Edit step by step: the first press starts editing, then they move the cursor (and repeat while held); so does ALGORITHM. A key puts its note or drum at the cursor, and held while the cursor moves it makes the note longer. SEQ leaves.</td></tr>
 <tr><td>SELECT</td><td>The song's tempo.</td></tr>
 <tr><td>PRESETS</td><td>The song. Hold SAVE while turning it to copy this song to another.</td></tr>
-<tr><td>GLO</td><td>The song's other part: at once when stopped, from the loop's top while it plays. SAVE + GLO copies this part into the other.</td></tr>
+<tr><td>GLO</td><td>The song's next part (A to E): at once when stopped, from the loop's top while it plays. GLO + a black key picks that part. SAVE + GLO copies this part into the first empty one; GLO + EDIT clears it.</td></tr>
 <tr><td>ARP</td><td>The chords as an arpeggio, a note a step: up, down, up and down, off. Held with a black key, an effect while you hold it: stutter, under water, slow, echo, no drums.</td></tr>
 <tr><td>HOME</td><td>Jambox FM-1's pages: its chord harp, rhythms and sequencer. HOME held comes back.</td></tr>
 </table>
