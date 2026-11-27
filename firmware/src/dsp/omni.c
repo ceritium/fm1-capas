@@ -201,7 +201,7 @@ void om_voicing_inv(int root, int type, int inv, int transpose, int octave, uint
 
 /* ------------------------------------------------------------ commands --- */
 enum { C_SET, C_CHORD, C_GATE, C_STRUM, C_PLAY, C_PANIC, C_CLOCK, C_PLATE, C_VOICE, C_CVOICE, C_SEQ, C_SEQTRK, C_BASS,
-       C_MEL, C_MELREC, C_DRUM, C_CLICK, C_BNOTE };
+       C_MEL, C_MELREC, C_DRUM, C_CLICK, C_BNOTE, C_BSOUND, C_KIT };
 #define QN 64u
 static uint32_t q[QN];
 static volatile uint32_t q_w, q_r;
@@ -231,6 +231,11 @@ void om_play(int on) { post(C_PLAY, on, 0); }
 void om_drum(int bits) { post(C_DRUM, bits, 0); }
 void om_click(int on) { post(C_CLICK, on, 0); }
 void om_bass_note(int note) { post(C_BNOTE, note, 0); }
+void om_bass_sound(int i) { post(C_BSOUND, i, 0); }
+void om_kit(int k) { post(C_KIT, k, 0); }
+const char *const OM_KIT_NAME[OM_NKIT] = {"Bateria", "Grave", "Aguda", "Juguete"};
+static const uint16_t KIT_RATE[OM_NKIT] = {4096, 3072, 5734, 8192};   /* Q12 */
+static uint16_t kit_rate = 4096;
 static const uint8_t *volatile lay_bass;
 static volatile int lay_rh = -1;
 void om_layers(int rhythm, const uint8_t *bass)
@@ -326,7 +331,22 @@ static inline float fm_osc(uint32_t ph)
     return a + (fm_sin[i + 1] - a) * ((float)(ph & 0x3FFFFFu) * (1.0f / 4194304.0f));
 }
 #include "om_dx.h"
-static dxv_t dxs[NV], dxc[OM_NCHORD];          /* the strings and the chord's notes as a DX7's voices */
+static dxv_t dxs[NV], dxc[OM_NCHORD], dxb;     /* the strings, the chord's notes and the bass as a DX7's voices */
+#include "jx_bass.h"
+_Static_assert(JX_NBASS == OM_NBASS - 1, "jx_bass.h: OM_NBASS - 1 basses");
+static int bsound;                               /* om_bass_sound */
+const char *om_bass_name(int i)
+{
+    static char b[11];
+    int k, n = 0;
+    if (i <= 0 || i >= OM_NBASS)
+        return "Bajo";
+    for (k = 0; k < 10; k++)
+        if ((b[k] = (char)JX_BASS[i - 1][118 + k]) != ' ')
+            n = k + 1;
+    b[n] = 0;
+    return b;
+}
 static uint32_t str_age[NV], str_clock;        /* when each string was plucked */
 #include "jx_factory.h"
 _Static_assert(JX_NFACTORY == OM_NFX, "jx_factory.h: OM_NFX sounds");
@@ -463,6 +483,8 @@ static void bass_cmd(char c, char which)
             midi(0x82, bsv.note, 0);
         bsv.note = (uint8_t)bass_note();
         bsv.inc = note_inc(bsv.note);
+        if (bsound)
+            dx_on(&dxb, JX_BASS[bsound - 1], bsv.note, bsv.st == E_OFF);
         bsv.v = 1.0f;
         bsv.st = c == 'T' ? E_SUS : E_BDEC;
         midi(0x92, bsv.note, 100);
@@ -497,6 +519,8 @@ static void retune(void)
         midi(0x82, bsv.note, 0);
         bsv.note = (uint8_t)bass_note();
         bsv.inc = note_inc(bsv.note);
+        if (bsound)
+            dx_pitch(&dxb, JX_BASS[bsound - 1], bsv.note);
         midi(0x92, bsv.note, 100);
     }
     shim_rate = SHIM_HZ[((root + par[P_TRANSPOSE]) % 12 + 12) % 12] * 360.0f / OM_SR;
@@ -1065,6 +1089,8 @@ static void bass_play(int n)                     /* the loop's bass, or the play
         midi(0x82, bsv.note, 0);
     bsv.note = (uint8_t)n;
     bsv.inc = note_inc(bsv.note);
+    if (bsound)
+        dx_on(&dxb, JX_BASS[bsound - 1], n, bsv.st == E_OFF);
     bsv.v = 1.0f;
     bsv.st = E_SUS;
     midi(0x92, bsv.note, 100);
@@ -1083,7 +1109,7 @@ static void drums_hit(uint32_t d)
     int i;
     for (i = 0; i < OM_NDRUM; i++)
         if (d >> i & 1u) {
-            drum[i].pos = 0;
+            drum[i].pos = 0;            /* (Q12: played at kit_rate) */
             drum[i].on = 1;
             midi(0x99, GM_DRUM[i], 100);
             midi(0x89, GM_DRUM[i], 0);
@@ -1478,6 +1504,16 @@ static void drain(void)
         case C_CLICK:
             click_on = (uint8_t)(a != 0);
             break;
+        case C_BSOUND:
+            if (a >= 0 && a < OM_NBASS && a != bsound) {
+                bsv.st = E_OFF;
+                bsound = a;
+            }
+            break;
+        case C_KIT:
+            if (a >= 0 && a < OM_NKIT)
+                kit_rate = KIT_RATE[a];
+            break;
         case C_BNOTE:
             bass_live = (uint8_t)(a != 0);
             if (a)
@@ -1698,7 +1734,18 @@ static void render_chord(uint32_t n)
         lvl = fm_maxf(lvl, v->v);
     }
     om_chord_level = lvl;
-    if (bsv.st != E_OFF) {
+    if (bsv.st != E_OFF && bsound) {               /* a DX7's: under the bass's envelope, as the chord's */
+        cv_t *v = &bsv;
+        dx_render(&dxb, dxbuf, n);
+        for (j = 0; j < n && v->st != E_OFF; j++) {
+            float o;
+            v->g += 0.05f * (env_step(v, 1) - v->g);
+            o = dxbuf[j] * v->g * gb * 1.1f;
+            mixl[j] += o;
+            mixr[j] += o;
+            send[j] += o * csend * 0.5f;
+        }
+    } else if (bsv.st != E_OFF) {
         cv_t *v = &bsv;
         for (j = 0; j < n && v->st != E_OFF; j++) {
             float e = env_step(v, 1), o;
@@ -1721,16 +1768,20 @@ static void render_drums(uint32_t n)
     for (i = 0; i < OM_NDRUM; i++) {
         drum_t *d = &drum[i];
         const int16_t *w = OM_DRUM[i];
-        uint32_t len = OM_DRUM_LEN[i];
+        uint32_t len = (OM_DRUM_LEN[i] - 1u) << 12;
         if (!d->on)
             continue;
         for (j = 0; j < n; j++) {
-            float o;
+            float o, f;
+            uint32_t k;
             if (d->pos >= len) {
                 d->on = 0;
                 break;
             }
-            o = (float)w[d->pos++] * g;
+            k = d->pos >> 12;
+            f = (float)(d->pos & 4095u) * (1.0f / 4096.0f);
+            o = ((float)w[k] + (float)(w[k + 1] - w[k]) * f) * g;
+            d->pos += kit_rate;
             mixl[j] += o;
             mixr[j] += o;
         }

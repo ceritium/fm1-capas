@@ -22,7 +22,7 @@ static const char *const VIEW_NAME[NVIEWS] = {"Play", "Rhythm", "Sound", "Chords
 /* the four knobs of each page: a parameter, or one of these */
 enum { K_PADROOT = 100, K_PADTYPE, K_LEDS, K_PLATE, K_DARK, K_VOICE, K_CVOICE, K_SHIFT, K_SYNC,
        K_SQSTEP, K_SQROOT, K_SQTYPE, K_SQBEATS, K_PADINV, K_BASS, K_LOAD, K_MEL, K_MDEN, K_MSEED, K_MREP, K_MRECM,
-       K_NONE };
+       K_LAYER, K_LVOL, K_LSND, K_NONE };        /* (K_L*: Capas's, loop.c) */
 static const uint8_t VIEW_KNOB[NVIEWS][4] = {
     {K_VOICE, K_CVOICE, P_SUSTAIN, P_CHORD},
     {P_RHYTHM, P_TEMPO, P_RHYVOL, P_ABC},
@@ -33,7 +33,7 @@ static const uint8_t VIEW_KNOB[NVIEWS][4] = {
     {K_SYNC, K_BASS, K_MRECM, K_LOAD},
     {K_SQSTEP, K_SQROOT, K_SQTYPE, K_SQBEATS},
     {K_MEL, K_MDEN, K_MSEED, K_MREP},
-    {P_TEMPO, P_RHYVOL, K_VOICE, P_REVERB},
+    {K_LAYER, K_LVOL, K_LSND, P_REVERB},
 };
 
 /* Strings, in the knob's order (the saved numbers are PL_*) */
@@ -173,6 +173,8 @@ static int seq_plays(void) { return proj.seq_on && om_playing && (proj.seq[om_se
 /* ------------------------------------------------------------ values --- */
 static int knob_get(int k)
 {
+    if (k >= K_LAYER && k <= K_LSND)
+        return lp_knob_get(k);
     if (k == K_SYNC)
         return proj.sync;
     if (k == K_BASS)                             /* 50: the bass as it comes */
@@ -231,6 +233,9 @@ static void knob_range(int k, int *lo, int *hi)
     } else if (k == K_SHIFT) {
         *lo = proj.plate == PL_CHORD ? -6 : 0;
         *hi = proj.plate == PL_CHORD ? 6 : 0;
+    } else if (k >= K_LAYER && k <= K_LSND) {
+        *lo = 0;
+        *hi = lp_knob_max(k);
     } else if (k == K_MSEED) {
         *lo = 1;
         *hi = 99;
@@ -253,12 +258,21 @@ static const char *knob_name(int k)
            k == K_SHIFT ? "Shift" : k == K_SYNC ? "Sync start" : k == K_SQSTEP ? "Step" : k == K_SQROOT ? "Root" :
            k == K_SQTYPE ? "Type" : k == K_SQBEATS ? "Beats" : k == K_PADINV ? "Invert" : k == K_BASS ? "Bass" :
            k == K_LOAD ? "Load" : k == K_MEL ? "Melody" : k == K_MDEN ? "Density" : k == K_MSEED ? "Seed" :
-           k == K_MREP ? "Repeat" : k == K_MRECM ? "Mel rec" : "";
+           k == K_MREP ? "Repeat" : k == K_MRECM ? "Mel rec" : k == K_LAYER ? "Capa" : k == K_LVOL ? "Volumen" :
+           k == K_LSND ? "Sonido" : "";
 }
 static void knob_text(int k, char *b)
 {
     int v = knob_get(k);
-    if (k < P_NPARAMS) {
+    if (k >= K_LAYER && k <= K_LSND) {
+        const char *n = lp_knob_text(k, v);
+        if (!n) {
+            itoa_u((uint32_t)v, b);
+            return;
+        }
+        while ((*b++ = *n++))
+            ;
+    } else if (k < P_NPARAMS) {
         om_param_text(k, v, b);
     } else if (k == K_PADINV) {                  /* the Omnichord's folding; root position; the inversions */
         const char *n = v == INV_ROOT ? "Root" : v == INV_1ST ? "1st" : v == INV_2ND ? "2nd" : "OM";
@@ -363,6 +377,10 @@ static void knob_set(int k, int v)
     v = v < lo ? lo : v > hi ? hi : v;
     if (v == knob_get(k))
         return;
+    if (k >= K_LAYER && k <= K_LSND) {
+        lp_knob_set(k, v);
+        return;
+    }
     if (k < P_NPARAMS) {
         proj.par[k] = (int16_t)v;
         om_set(k, v);

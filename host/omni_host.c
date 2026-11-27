@@ -437,6 +437,12 @@ static int expect(const char *what, const char *val)
         got = song.bass[atoi(what + 2) % (int)LP_STEPS];
     else if (!strcmp(what, "lplayer"))
         got = lp.layer;
+    else if (!strcmp(what, "lbsound"))           /* the song's bass sound, its level, the drums' kit */
+        got = song.bsound;
+    else if (!strcmp(what, "lbvol"))
+        got = song.bvol;
+    else if (!strcmp(what, "lkit"))
+        got = song.kit;
     else if (!strcmp(what, "lprec"))
         got = lp.rec;
     else if (!strcmp(what, "lpundo"))

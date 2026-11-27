@@ -49,8 +49,25 @@ expect lplayer 0
 tap EDIT
 expect lb0 0
 expect lb8 0
+# the knobs: KNOB 1 the layer, KNOB 2 its level, KNOB 3 its sound; kept with the song
+spin K1 1
+expect lplayer 1
+spin K1 1
+expect lplayer 1
+spin K3 3
+expect lbsound 3
+spin K2 -20
+expect lbvol 30
+spin K1 -1
+expect lplayer 0
+spin K3 2
+expect lkit 2
+expect lbsound 3
 tap PLAY
 wait 5000
 reboot
 wait 200
 expect lb0 0
+expect lbsound 3
+expect lbvol 30
+expect lkit 2

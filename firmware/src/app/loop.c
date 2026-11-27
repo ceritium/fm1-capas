@@ -15,7 +15,7 @@
 #define LP_NLAYERS 4
 #define LP_NBASS 16
 #define SONG_MAGIC 0x53504143u          /* "CAPS" */
-#define SONG_FORMAT 1u
+#define SONG_FORMAT 2u                  /* 2: the layers' sounds and levels (1: without, so as they come) */
 enum { L_DRUMS, L_BASS, L_CHORDS, L_MELODY };
 /* the drums under the first five black keys: their bits in a rhythm (BD CL HH CY SD) */
 static const uint8_t LP_DRUM[LP_NPADS] = {0, 4, 2, 1, 3};
@@ -28,6 +28,7 @@ typedef struct {
     uint32_t magic, format;
     uint8_t drum[LP_STEPS];             /* the drums' bits, as a rhythm's */
     uint8_t bass[LP_STEPS];             /* 0 silence, 0x80 | n the note n starts, n it goes on (om_layers) */
+    uint8_t kit, bsound, bvol, rsv;     /* the drums' kit (om_kit), the bass's sound and level (om_bass*) */
 } song_t;
 static song_t song;
 
@@ -80,7 +81,14 @@ static void lp_send(void)                   /* the drums to the rhythm the engin
 static int song_ok(void)
 {
     int i;
-    if (song.magic != SONG_MAGIC || song.format != SONG_FORMAT)
+    if (song.magic != SONG_MAGIC || song.format < 1u || song.format > SONG_FORMAT)
+        return 0;
+    if (song.format == 1u) {
+        song.kit = song.bsound = 0;
+        song.bvol = 50;
+        song.format = SONG_FORMAT;
+    }
+    if (song.kit >= OM_NKIT || song.bsound >= OM_NBASS || song.bvol > 100u)
         return 0;
     for (i = 0; i < (int)LP_STEPS; i++)
         if (song.drum[i] > 31u || (song.bass[i] & 0x7Fu) > 108u)
@@ -92,12 +100,67 @@ static void lp_init(void)                   /* boot: the song from flash, or an 
 {
     memset(&lp, 0, sizeof lp);
     lp.bkey = -1;
-    if (plat_store_load(OBJ_SONG, &song, sizeof song) != (int)sizeof song || !song_ok()) {
+    memset(&song, 0, sizeof song);
+    if (plat_store_load(OBJ_SONG, &song, sizeof song) < 8 || !song_ok()) {
         memset(&song, 0, sizeof song);
         song.magic = SONG_MAGIC;
         song.format = SONG_FORMAT;
+        song.bvol = 50;
     }
     om_layers(lp_rhythm(), song.bass);
+    om_kit(song.kit);
+    om_bass_sound(song.bsound);
+    om_bass(song.bvol);
+}
+
+/* the knobs: the layer, and its level and sound */
+static int lp_knob_get(int k)
+{
+    if (k == K_LAYER)
+        return lp.layer;
+    if (k == K_LVOL)
+        return lp.layer == L_BASS ? song.bvol : proj.par[P_RHYVOL];
+    return lp.layer == L_BASS ? song.bsound : song.kit;
+}
+
+static int lp_knob_max(int k)
+{
+    return k == K_LAYER ? LP_NLAYERS - 1 : k == K_LVOL ? 100 : lp.layer == L_BASS ? OM_NBASS - 1 : OM_NKIT - 1;
+}
+
+static const char *lp_knob_text(int k, int v)   /* 0: the number */
+{
+    if (k == K_LAYER)
+        return LP_LAYER[v];
+    if (k == K_LSND)
+        return lp.layer == L_BASS ? om_bass_name(v) : OM_KIT_NAME[v];
+    return 0;
+}
+
+static void lp_layer(int l);
+static void lp_knob_set(int k, int v)
+{
+    if (k == K_LAYER) {
+        lp_layer(v);
+        return;
+    }
+    if (k == K_LVOL && lp.layer != L_BASS) {
+        proj.par[P_RHYVOL] = (int16_t)v;
+        om_set(P_RHYVOL, v);
+        mark_dirty();
+        return;
+    }
+    if (k == K_LVOL) {
+        song.bvol = (uint8_t)v;
+        om_bass(v);
+    } else if (lp.layer == L_BASS) {
+        song.bsound = (uint8_t)v;
+        om_bass_sound(v);
+    } else {
+        song.kit = (uint8_t)v;
+        om_kit(v);
+    }
+    lp.dirty = 1;
 }
 
 static void lp_save(void)

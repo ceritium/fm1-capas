@@ -154,6 +154,12 @@ void om_click(int on);                         /* a tick on each beat while the 
  * n it goes on. The app's table, read as each step begins */
 void om_layers(int rhythm, const uint8_t *bass);
 void om_bass_note(int note);                   /* the bass now: note (MIDI) held, 0 let go. Meanwhile the loop's waits */
+#define OM_NBASS 8                             /* the bass's sounds: Jambox's own, then DX7 patches */
+void om_bass_sound(int i);
+const char *om_bass_name(int i);
+#define OM_NKIT 4                              /* the drums played as they are, deeper, higher, as a toy's */
+void om_kit(int k);
+extern const char *const OM_KIT_NAME[OM_NKIT];
 void om_panic(void);                           /* everything quiet, now */
 /* MIDI clock in (the main loop passes it on): OM_CLK_TICK (F8), START, CONTINUE, STOP. While ticks keep
  * coming (the last within ~0.6 s) they drive the rhythm, 6 a step, and its own tempo stands aside;
