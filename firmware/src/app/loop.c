@@ -369,17 +369,15 @@ static void lp_tick(void)                   /* from input(): follows the steps *
 
 static int lp_glows(int k) { return plat_ms() - lp.hit_t[k] < 150u; }
 
-/* -- the screen: a clock of the loop's 32 steps, the step 0 on top. A ring for each drum, and inside them the
- * bass, nearer the rim the higher it is */
-#define LP_CX 140
-#define LP_CY 72
-static const int16_t LP_COS[LP_STEPS] = {0, 200, 392, 569, 724, 851, 946, 1004, 1024, 1004, 946, 851, 724, 569, 392, 200,
-                                         0, -200, -392, -569, -724, -851, -946, -1004, -1024, -1004, -946, -851, -724,
-                                         -569, -392, -200};
-static const int16_t LP_SIN[LP_STEPS] = {-1024, -1004, -946, -851, -724, -569, -392, -200, 0, 200, 392, 569, 724, 851,
-                                         946, 1004, 1024, 1004, 946, 851, 724, 569, 392, 200, 0, -200, -392, -569,
-                                         -724, -851, -946, -1004};
-static const uint8_t LP_RING[LP_NPADS] = {66, 60, 54, 48, 42};
+/* -- the screen: the loop's 32 steps from left to right. The layers' tabs on top, a row for each drum, the bass
+ * below them (higher notes higher), and the step playing marked */
+#define LP_X0 8
+#define LP_CW 7                         /* a step's width */
+#define LP_TAB_H 15
+#define LP_DY 19                        /* the drums' rows */
+#define LP_DH 12
+#define LP_BY 83                        /* the bass's lane */
+#define LP_BH 42
 #define K_LBASS RGB(64, 112, 216)
 
 static uint16_t lp_color(int k)
@@ -408,11 +406,13 @@ static void lp_disc(int32_t cx, int32_t cy, int32_t r, uint16_t c)
     }
 }
 
-static int32_t lp_x(int i, int r) { return LP_CX + r * LP_COS[i & 31] / 1024; }
-static int32_t lp_y(int i, int r) { return LP_CY + r * LP_SIN[i & 31] / 1024; }
-static int lp_bass_r(int n) { int k = lp_bass_key(n); return 15 + (k < 0 ? 0 : k) * 21 / (LP_NBASS - 1); }
+static int32_t lp_bass_y(int n)             /* the top of note n's bar */
+{
+    int k = lp_bass_key(n);
+    return LP_BY + LP_BH - 4 - (k < 0 ? 0 : k) * (LP_BH - 5) / (LP_NBASS - 1);
+}
 
-static void lp_draw_bass(int cur)
+static void lp_draw_bass(void)
 {
     int8_t snd[LP_STEPS];
     int i, note = -1;
@@ -425,18 +425,10 @@ static void lp_draw_bass(int cur)
         if (i >= (int)LP_STEPS)
             snd[i - (int)LP_STEPS] = (int8_t)note;
     }
-    for (i = 0; i < (int)LP_STEPS; i++) {
-        int j = (i + 1) & 31, r;
-        if (snd[i] < 0)
-            continue;
-        r = lp_bass_r(snd[i]);
-        if (snd[j] == snd[i] && !(song.bass[j] & 0x80u)) {   /* held on: a thick arc */
-            int d;
-            for (d = -1; d <= 1; d++)
-                cv_line(lp_x(i, r + d), lp_y(i, r + d), lp_x(j, r + d), lp_y(j, r + d), K_LBASS);
-        }
-        if (song.bass[i] & 0x80u)
-            lp_disc(lp_x(i, r), lp_y(i, r), i == cur ? 4 : 3, K_LBASS);
+    for (i = 0; i < (int)LP_STEPS; i++) {   /* a bar as long as the note, a gap before each new one */
+        int st = song.bass[i] & 0x80u ? 1 : 0;
+        if (snd[i] >= 0)
+            cv_rect(LP_X0 + i * LP_CW + st, lp_bass_y(snd[i]), LP_CW - st, 4, K_LBASS);
     }
 }
 
@@ -456,48 +448,47 @@ static void lp_draw(void)
         return;
     ui.sig[1] = h;
     cv_begin(240, MAIN_H, K_BG);
-    for (k = 0; k < LP_NLAYERS; k++) {      /* the layers, the one in use marked */
-        int32_t y = 2 + (int32_t)k * 15, on = (int)k == lp.layer;
-        lp_disc(7, y + 7, on ? 4 : 2, on ? lp_layer_color((int)k) : K_DIM);
-        cv_text(15, y, &FONT_XS, LP_LAYER[k], on ? K_TEXT : K_DIM);
+    for (k = 0; k < LP_NLAYERS; k++) {      /* the layers' tabs, the one in use filled */
+        int32_t x = 2 + (int32_t)k * 59, on = (int)k == lp.layer;
+        if (on)
+            cv_rect(x, 0, 57, LP_TAB_H, lp_layer_color((int)k));
+        text_c(x + 28, 0, &FONT_XS, LP_LAYER[k], on ? K_BG : K_DIM);
     }
-    cv_rect(4, 64, 56, 1, K_LINE);
-    if (lp.layer == L_DRUMS) {
-        for (k = 0; k < LP_NPADS; k++) {    /* the drums, and their keys' colours */
-            int32_t y = 68 + (int32_t)k * 15;
-            lp_disc(7, y + 7, glow >> k & 1u ? 5 : 3, lp_color((int)k));
-            cv_text(15, y, &FONT_XS, LP_NAME[k], glow >> k & 1u ? K_TEXT : K_DIM);
+    if (lp.rec == 2)                        /* recording: a red line under the tabs */
+        cv_rect(0, LP_TAB_H + 1, 240, 2, K_RHY);
+    if (cur >= 0)                           /* the step playing */
+        cv_rect(LP_X0 + cur * LP_CW, LP_DY - 1, LP_CW, LP_BY + LP_BH - LP_DY + 1, K_LINE);
+    for (i = 0; i <= LP_STEPS; i += LP_BEAT)   /* the beats, the bars stronger */
+        cv_rect(LP_X0 + (int32_t)i * LP_CW - (i % 16u ? 0 : 1), LP_DY, i % 16u ? 1 : 2, LP_BY + LP_BH - LP_DY,
+                i % 16u ? K_LINE : K_DIM);
+    for (k = 0; k < LP_NPADS; k++) {        /* the drums: a row each, its colour at the left */
+        int32_t y = LP_DY + (int32_t)k * LP_DH;
+        lp_disc(3, y + LP_DH / 2, glow >> k & 1u ? 3 : 2, lp_color((int)k));
+        for (i = 0; i < LP_STEPS; i++) {
+            int32_t x = LP_X0 + (int32_t)i * LP_CW;
+            if (song.drum[i] >> LP_DRUM[k] & 1u)
+                cv_rect(x + 1, y + 1, LP_CW - 2, LP_DH - 2, lp_color((int)k));
+            else
+                cv_rect(x + LP_CW / 2, y + LP_DH / 2, 1, 1, K_DIM);
+        }
+    }
+    cv_rect(LP_X0, LP_BY - 2, (int32_t)LP_STEPS * LP_CW, 1, K_LINE);
+    lp_disc(3, LP_BY + LP_BH / 2, 2, K_LBASS);
+    lp_draw_bass();
+    if (lp.layer == L_DRUMS) {              /* what the keys play */
+        int32_t x = 4;
+        for (k = 0; k < LP_NPADS; k++) {
+            cv_text(x, LP_BY + LP_BH + 2, &FONT_XS, LP_NAME[k], glow >> k & 1u ? K_TEXT : lp_color((int)k));
+            x += text_w(&FONT_XS, LP_NAME[k]) + 9;
         }
     } else {
-        cv_text(6, 70, &FONT_XS, "Teclas", K_DIM);
-        cv_text(6, 85, &FONT_XS, "blancas", K_DIM);
-    }
-    for (i = 0; i < LP_STEPS; i += LP_BEAT)  /* the beats, the bar's first bigger */
-        cv_rect(lp_x((int)i, 71) - 1, lp_y((int)i, 71) - 1, i % 16u ? 2 : 3, i % 16u ? 2 : 3, i % 16u ? K_DIM : K_TEXT);
-    for (i = 0; i < LP_STEPS; i++)
-        for (k = 0; k < LP_NPADS; k++)
-            cv_rect(lp_x((int)i, LP_RING[k]), lp_y((int)i, LP_RING[k]), 1, 1, K_LINE);
-    if (cur >= 0)
-        cv_line(LP_CX, LP_CY, lp_x(cur, 69), lp_y(cur, 69), K_DIM);
-    lp_draw_bass(cur);
-    for (i = 0; i < LP_STEPS; i++) {
-        uint8_t d = song.drum[i];
-        for (k = 0; k < LP_NPADS; k++)
-            if (d >> LP_DRUM[k] & 1u)
-                lp_disc(lp_x((int)i, LP_RING[k]), lp_y((int)i, LP_RING[k]), (int)i == cur ? 3 : 2, lp_color((int)k));
+        cv_text(4, LP_BY + LP_BH + 2, &FONT_XS, "Teclas blancas: el bajo", K_LBASS);
     }
     if (lp.rec == 1) {                      /* counting in: 4 3 2 1 */
         char t[2] = {(char)('4' - om_step / LP_BEAT % 4u), 0};
-        text_c(LP_CX, LP_CY - FONT_L.h / 2, &FONT_L, t, K_RHY);
-    } else if (lp.rec == 2) {
-        lp_disc(LP_CX, LP_CY, 6, K_RHY);
-    } else if (om_playing) {
-        lp_disc(LP_CX, LP_CY, 3, K_DIM);
-    } else {                                /* a play sign */
-        for (i = 0; i < 12u; i++)
-            cv_rect(LP_CX - 4 + (int32_t)i, LP_CY - 7 + (int32_t)i * 7 / 12, 1, 14 - (int32_t)i * 14 / 12, K_DIM);
+        int32_t cy = LP_DY + (LP_BY + LP_BH - LP_DY) / 2;
+        lp_disc(120, cy, 22, K_BG);
+        text_c(120, cy - FONT_L.h / 2, &FONT_L, t, K_RHY);
     }
-    if (lp.rec)
-        cv_text(210, 2, &FONT_S, "REC", K_RHY);
     cv_blit(0, MAIN_Y);
 }
