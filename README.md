@@ -12,11 +12,14 @@ in [Jambox's README](https://github.com/RayDNoper/fm1-jambox#readme)); HOME held
 
 ## Installing
 
-Build the firmware (see below), then install `build/omni-X.Y.fwsc` with the FM-1 plugged in over USB:
+With the FM-1 plugged in over USB, in Chrome or Edge, from [Capas's site](https://ceritium.github.io/fm1-capas/):
 
-- with `python3 tools/fm1_install.py build/omni-X.Y.fwsc`, or
-- in Chrome or Edge, with Jambox's [firmware switcher](https://raydnoper.github.io/fm1-jambox/switch/): *Add a
-  firmware file*, then install it. The same page puts Jambox or M-VAVE's own firmware back.
+- the [installer](https://ceritium.github.io/fm1-capas/install/) writes the latest Capas, or
+- the [firmware switcher](https://ceritium.github.io/fm1-capas/switch/) keeps several firmwares in the browser
+  (Capas, and any `.fwsc` you add, such as Jambox or M-VAVE's own) and installs whichever you pick.
+
+You can also try it first in the [emulator](https://ceritium.github.io/fm1-capas/emu/), or build it yourself (see
+below) and install `build/omni-X.Y.fwsc` with `python3 tools/fm1_install.py build/omni-X.Y.fwsc`.
 
 Installing is at your own risk, though it's hard to get stuck: an FM-1 that keeps crashing starts in a safe mode,
 and the installer can put the stock firmware back.
