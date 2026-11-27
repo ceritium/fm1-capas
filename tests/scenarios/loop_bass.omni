@@ -1,6 +1,6 @@
 # Capas, the bass: SEL, then notes on the white keys recorded to the steps, held as long as they are
 wait 200
-tap SEL
+spin K1 1
 expect lplayer 1
 tap REC
 wait 2009
@@ -43,7 +43,7 @@ wait 388
 expect bass_level >0
 shot 12-bass.png
 # the drums' layer: the white keys strum again
-tap FX
+spin K1 -1
 expect lplayer 0
 # EDIT: that time round undone
 tap EDIT

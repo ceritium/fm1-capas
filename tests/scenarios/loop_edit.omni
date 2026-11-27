@@ -26,7 +26,7 @@ expect lp2 16
 tap EDIT
 expect lp2 0
 # the bass: a white key puts a note at the cursor; held, OCT stretches it
-tap SEL
+spin K1 1
 key w0 down
 tap OCT+
 tap OCT+

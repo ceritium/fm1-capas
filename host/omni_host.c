@@ -449,6 +449,10 @@ static int expect(const char *what, const char *val)
         got = song.bvol;
     else if (!strcmp(what, "lkit"))
         got = song.kit;
+    else if (!strcmp(what, "lsong"))             /* the song shown, 0.. */
+        got = bank.cur;
+    else if (!strcmp(what, "tempo"))
+        got = proj.par[P_TEMPO];
     else if (!strcmp(what, "lpedit"))            /* editing step by step, and the cursor */
         got = lp.edit;
     else if (!strcmp(what, "lpcur"))

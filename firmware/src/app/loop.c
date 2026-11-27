@@ -1,13 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* LOOP (Capas): a song of two bars, filled a layer at a time. FX picks the drums: the first five black keys hit
- * them. SEL picks the bass: the white keys play it, a major scale up from C2. ENV picks the chords: the black
- * keys play C, F, G, Am, Dm. LFO picks the melody: the white keys, two octaves above the bass. While REC records,
+/* LOOP (Capas): a song of two bars, filled a layer at a time; KNOB 1 picks the layer. In the drums the first
+ * five black keys hit them, in the bass the white keys play a major scale up from C2, in the chords the black
+ * keys play C, F, G, Am, Dm, in the melody the white keys play two octaves above the bass. While REC records,
  * each hit and note goes to the nearest step. The drums play as the player's last rhythm (LP_SLOT), the rest
  * from the song's tables (om_layers). REC from stopped counts a bar in first. Every time round that adds
  * something can be undone (EDIT), and so can clearing a layer (EDIT held). SEQ edits step by step instead:
  * OCT- / OCT+ (or ALGORITHM) move a cursor, a black key puts or takes away its drum or chord there, a white key
- * a note, held to stretch it. HOME goes to Jambox's pages, and held, back here. The song is a flash object of
- * its own (OBJ_SONG). Part of ui.c's unity build. */
+ * a note, held to stretch it. PRESET picks one of LP_NSONG songs (SAVE held: the one to copy this one to), each
+ * with its own tempo (SELECT). HOME goes to Jambox's pages, and held, back here. The songs are a flash object
+ * of their own (OBJ_SONG). Part of ui.c's unity build. */
 #define LP_SLOT (OM_NURHY - 1)
 #define LP_CSLOT (OM_NURHY - 2)         /* the count-in, only while it plays */
 #define LP_STEPS 32u
@@ -17,6 +18,7 @@
 #define LP_HOLD_MS 800u
 #define LP_NLAYERS 4
 #define LP_NKEYS 16
+#define LP_NSONG 12
 #define SONG_MAGIC 0x53504143u          /* "CAPS" */
 #define SONG_FORMAT 3u                  /* 2: the sounds and levels, 3: the chords and melody (older: as they come) */
 enum { L_DRUMS, L_BASS, L_CHORDS, L_MELODY };
@@ -28,19 +30,24 @@ static const uint8_t LP_CROOT[LP_NPADS] = {0, 5, 7, 9, 2};
 static const uint8_t LP_CTYPE[LP_NPADS] = {CH_MAJ, CH_MAJ, CH_MAJ, CH_MIN, CH_MIN};
 static const char *const LP_ROOT[12] = {"Do", "Do#", "Re", "Mib", "Mi", "Fa", "Fa#", "Sol", "Lab", "La", "Sib", "Si"};
 static const char *const LP_LAYER[LP_NLAYERS] = {"Ritmo", "Bajo", "Acordes", "Melodia"};
-static const uint8_t LP_LAYER_BTN[LP_NLAYERS] = {B_FX, B_SEL, B_ENV, B_LFO};
 static const uint8_t LP_MAJOR[7] = {0, 2, 4, 5, 7, 9, 11};
 
 typedef struct {
     uint32_t magic, format;
     uint8_t drum[LP_STEPS];             /* the drums' bits, as a rhythm's */
     uint8_t bass[LP_STEPS];             /* 0 silence, 0x80 | n n starts, n it goes on (om_layers) */
-    uint8_t kit, bsound, bvol, rsv;     /* the drums' kit (om_kit), the bass's sound and level (om_bass*) */
+    uint8_t kit, bsound, bvol;          /* the drums' kit (om_kit), the bass's sound and level (om_bass*) */
+    uint8_t tempo;                      /* 0: none yet (the one playing) */
     uint8_t chord[LP_STEPS];            /* as the bass, n: 1 + root + 12 * type */
     uint8_t mel[LP_STEPS];
     uint8_t csound, msound, cvol, mvol; /* 0 the OM's organ / harp, 1.. a built-in sound */
 } song_t;
-static song_t song;
+static song_t song;                     /* the one shown: bank.s[bank.cur] while it changes */
+/* the object kept: the songs, and the one last shown. (Before, it was a song alone: loaded, it is the first) */
+static struct {
+    song_t s[LP_NSONG];
+    uint8_t cur, rsv[3];
+} bank;
 static uint8_t *const LP_TAB[LP_NLAYERS] = {song.drum, song.bass, song.chord, song.mel};
 
 static struct {
@@ -64,6 +71,7 @@ static struct {
     uint8_t edit, cur;                  /* editing step by step (SEQ), at the cursor's step */
     uint8_t edrag, estart;              /* a note being put in: its first step; the cursor is its last */
     uint32_t rep_t;                     /* OCT held while editing: when the cursor last moved */
+    int8_t copy_to;                     /* SAVE held, PRESET turned: the song to copy this one to */
 } lp;
 
 static int lp_rhythm(void) { return om_nrhythm() + LP_SLOT; }
@@ -139,24 +147,56 @@ static int song_ok(void)                    /* (an older song was loaded over ze
     return 1;
 }
 
-static void lp_init(void)                   /* boot: the song from flash, or an empty one */
+static void song_new(void)
 {
+    memset(&song, 0, sizeof song);
+    song.magic = SONG_MAGIC;
+    song.format = SONG_FORMAT;
+    song.bvol = song.cvol = song.mvol = 50;
+    song.msound = 1;
+}
+
+static int song_empty(const song_t *s)
+{
+    int i;
+    for (i = 0; i < (int)LP_STEPS; i++)
+        if (s->drum[i] | s->bass[i] | s->chord[i] | s->mel[i])
+            return 0;
+    return 1;
+}
+
+static void lp_init(void)                   /* boot: the songs from flash, or empty ones */
+{
+    int n, i;
     memset(&lp, 0, sizeof lp);
     lp.bkey = -1;
-    memset(&song, 0, sizeof song);
-    if (plat_store_load(OBJ_SONG, &song, sizeof song) < 8 || !song_ok()) {
-        memset(&song, 0, sizeof song);
-        song.magic = SONG_MAGIC;
-        song.format = SONG_FORMAT;
-        song.bvol = song.cvol = song.mvol = 50;
-        song.msound = 1;
+    lp.copy_to = -1;
+    memset(&bank, 0, sizeof bank);
+    n = plat_store_load(OBJ_SONG, &bank, sizeof bank);
+    if (n > 0 && n <= (int)sizeof(song_t))  /* a song alone */
+        memset((uint8_t *)&bank + sizeof(song_t), 0, sizeof bank - sizeof(song_t));
+    if (n < 8 || bank.cur >= LP_NSONG)
+        bank.cur = 0;
+    for (i = 0; i < LP_NSONG; i++) {
+        song = bank.s[i];
+        if (n < 8 || !song_ok())
+            song_new();
+        bank.s[i] = song;
     }
+    song = bank.s[bank.cur];
     om_layers(lp_rhythm(), song.bass, song.chord, song.mel);
 }
 
 /* the song's sounds while the page is shown; Jambox's own on its pages */
 static void lp_sounds(int on)
 {
+    if (on && !song.tempo)                  /* a new song: the tempo there was */
+        song.tempo = (uint8_t)proj.par[P_TEMPO];
+    if (on && song.tempo != proj.par[P_TEMPO]) {
+        proj.par[P_TEMPO] = song.tempo;
+        om_set(P_TEMPO, song.tempo);
+        mark_dirty();
+    }
     om_kit(on ? song.kit : 0);
     om_bass_sound(on ? song.bsound : 0);
     om_bass(on ? song.bvol : proj.bass + 50);
@@ -229,8 +269,17 @@ static void lp_knob_set(int k, int v)
 
 static void lp_save(void)
 {
-    if (lp.dirty && plat_store_save(OBJ_SONG, &song, sizeof song) == 0)
+    bank.s[bank.cur] = song;
+    if (lp.dirty && plat_store_save(OBJ_SONG, &bank, sizeof bank) == 0)
         lp.dirty = 0;
+}
+
+static void lp_tempo(void)                  /* SELECT turned: the song's tempo */
+{
+    if (song.tempo != proj.par[P_TEMPO]) {
+        song.tempo = (uint8_t)proj.par[P_TEMPO];
+        lp.dirty = 1;
+    }
 }
 
 static void lp_enter(void)                  /* the loop playing as the rhythm */
@@ -548,6 +597,50 @@ static void lp_release(void)
         lp_end(lp.bend);
     lp.bpend = lp.bend_pend = 0;
     lp.edrag = 0;
+}
+
+static void lp_song(int i)                  /* another song: shown, and played if the loop plays */
+{
+    i = i < 0 ? 0 : i >= LP_NSONG ? LP_NSONG - 1 : i;
+    if (i == bank.cur)
+        return;
+    if (lp.rec)
+        lp_rec_off();
+    lp_release();
+    bank.s[bank.cur] = song;
+    bank.cur = (uint8_t)i;
+    song = bank.s[i];
+    lp.nundo = 0;
+    lp.added = 0;
+    lp.edrag = 0;
+    lp_send();                              /* (and the bank's choice kept) */
+    lp_sounds(1);
+}
+
+/* SAVE held, PRESET turned: the song to copy this one to; SAVE let go, copied (and shown) */
+static void lp_copy_pick(int d)
+{
+    int t = (lp.copy_to < 0 ? bank.cur : lp.copy_to) + d;
+    char a[12] = "COPIAR A ";
+    t = t < 0 ? 0 : t >= LP_NSONG ? LP_NSONG - 1 : t;
+    lp.copy_to = (int8_t)t;
+    itoa_u((uint32_t)t + 1u, a + 9);
+    bank.s[bank.cur] = song;
+    say(a, t == bank.cur ? "ES ESTA" : song_empty(&bank.s[t]) ? "VACIA" : "SE BORRA");
+}
+
+static void lp_copy(void)
+{
+    int t = lp.copy_to;
+    char a[12] = "CANCION ";
+    lp.copy_to = -1;
+    if (t < 0 || t == bank.cur)
+        return;
+    bank.s[bank.cur] = song;
+    bank.s[t] = song;
+    lp_song(t);
+    itoa_u((uint32_t)t + 1u, a + 8);
+    say("COPIADA:", a);
 }
 
 static void lp_layer(int l)

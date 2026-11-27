@@ -1,0 +1,49 @@
+# Capas, the songs: PRESET picks one of twelve, each with its tempo; SAVE held and PRESET turned copies one
+wait 200
+expect lsong 0
+tap FX
+expect lplayer 0
+tap SEQ
+key b0 down
+key b0 up
+tap SEQ
+expect lp0 1
+spin SELECT 10
+expect tempo 126
+spin PRESET 1
+expect lsong 1
+expect lp0 0
+expect tempo 126
+spin SELECT -26
+expect tempo 100
+spin PRESET -1
+expect lsong 0
+expect lp0 1
+expect tempo 126
+expect lpundo 0
+spin PRESET 1
+expect tempo 100
+spin PRESET 20
+expect lsong 11
+spin PRESET -30
+expect lsong 0
+# the first copied to the fifth
+press SAVE
+spin PRESET 3
+spin PRESET 1
+release SAVE
+expect lsong 4
+expect lp0 1
+expect tempo 126
+wait 100
+shot 17-song.png
+# kept: all of them, and the one shown
+wait 5000
+reboot
+wait 200
+expect lsong 4
+expect lp0 1
+spin PRESET -3
+expect lsong 1
+expect lp0 0
+expect tempo 100

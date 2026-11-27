@@ -48,6 +48,10 @@ d = await link.sets();
 ok(chordName(d.sets[3][5]) === "F#sus4", "... and it reads back");
 
 ok(await link.select(4) === 4 && (await link.state()).set === 4, "set 5 picked");
+ex.web_buttons(1 << 6);                             // HOME: a Jambox page (on Capas's, PRESETS picks a song)
+for (let i = 0; i < 20; i++) ex.web_render(128);
+ex.web_buttons(0);
+for (let i = 0; i < 20; i++) ex.web_render(128);
 ex.web_enc(2, -1);                                  // PRESETS, on the FM-1 itself
 for (let i = 0; i < 20; i++) ex.web_render(128);
 ok((await link.state()).set === 3, "PRESETS turned on the FM-1: the state follows");

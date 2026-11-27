@@ -775,10 +775,8 @@ static void button(int b)
     switch (b) {
     case B_HOME: set_view(ui.view == V_PLAY ? V_MELODY : V_PLAY); break;   /* (held: Capas) */
     case B_SEQ: ui.view == V_LOOP ? lp_edit_on(!lp.edit) : set_view(V_RHYTHM); break;
-    case B_FX: ui.view == V_LOOP ? lp_layer(L_DRUMS) : set_view(V_SOUND); break;
-    case B_SEL: ui.view == V_LOOP ? lp_layer(L_BASS) : set_view(V_PADS); break;
-    case B_ENV: lp_layer(L_CHORDS); break;      /* (only there: elsewhere they change the chord) */
-    case B_LFO: lp_layer(L_MELODY); break;
+    case B_FX: if (ui.view != V_LOOP) set_view(V_SOUND); break;   /* (on Capas's page, free for now) */
+    case B_SEL: if (ui.view != V_LOOP) set_view(V_PADS); break;
     case B_GLO: set_view(ui.view == V_SETUP ? V_SETUP2 : ui.view == V_SETUP2 ? V_SETUP3 : V_SETUP); break;
     case B_EDIT:
         if (ui.view == V_LOOP)
@@ -981,7 +979,9 @@ static void input(void)
                 lp.home_t = plat_ms();
             if (i == B_PLAY)                   /* transport on the press */
                 button((int)i);
-        } else if (!(ui.btn_used & m) && i != B_PLAY && (ui.view == V_LOOP || (i != B_ENV && i != B_LFO))) {
+        } else if (i == B_SAVE && ui.view == V_LOOP && lp.copy_to >= 0) {
+            lp_copy();
+        } else if (!(ui.btn_used & m) && i != B_PLAY && i != B_ENV && i != B_LFO) {
             button((int)i);
         }
     }
@@ -1034,15 +1034,26 @@ static void input(void)
     midi_in();
     seq_follow();
     rec_follow();
-    if ((e = plat_enc(EN_SELECT)) != 0)
+    if ((e = plat_enc(EN_SELECT)) != 0) {
         turn(EN_SELECT, P_TEMPO, e);
+        if (ui.view == V_LOOP)
+            lp_tempo();
+    }
     if ((e = plat_enc(EN_ALGO)) != 0 && ui.view == V_LOOP && lp.edit)   /* there the rhythm is the loop: */
         while (e)                                                       /* ALGORITHM moves the edit cursor */
             lp_cursor(e > 0 ? 1 : -1), e += e > 0 ? -1 : 1;
     else if (e && ui.view != V_LOOP)
         knob_set(P_RHYTHM, proj.par[P_RHYTHM] + (e > 0 ? 1 : -1));
-    if ((e = plat_enc(EN_PRESET)) != 0)
+    if ((e = plat_enc(EN_PRESET)) != 0 && ui.view == V_LOOP) {   /* there: the songs */
+        if (btn >> B_SAVE & 1u) {
+            ui.btn_used |= 1u << B_SAVE;
+            lp_copy_pick((int)e);
+        } else {
+            lp_song(bank.cur + (int)e);
+        }
+    } else if (e) {
         set_select(proj.set + (e > 0 ? 1 : -1));
+    }
     for (i = 0; i < 4; i++)
         if ((e = plat_enc(EN_K1 + (int)i)) != 0) {
             turn(EN_K1 + (int)i, VIEW_KNOB[ui.view][i], e);
@@ -1090,7 +1101,7 @@ static void draw_header(void)
                                                        ui.dirty << 4 | (uint32_t)msg << 5 | proj.seq_on << 6 | proj.seq_trk << 8 |
                                                        om_seq_trk << 12),
                       (uint32_t)proj.par[P_RHYTHM] << 8 | (uint32_t)proj.par[P_TEMPO] | (uint32_t)om_ext << 20 |
-                          (uint32_t)om_rec << 21);
+                          (uint32_t)om_rec << 21 | (uint32_t)bank.cur << 22);
     if (om_rec)
         h = hash(h, om_rec_pos | (uint32_t)om_rec_len << 8 | (uint32_t)om_rec_beat << 16);
     if (msg)
@@ -1120,8 +1131,14 @@ static void draw_header(void)
             x -= text_w(&FONT_S, t);
             cv_text(x, 6, &FONT_S, t, om_playing ? K_TEXT : K_DIM);
             if (!om_rec) {                        /* (recording: its tags in the room) */
-                x -= 8 + text_w(&FONT_S, om_rhythm(proj.par[P_RHYTHM])->name);
-                cv_text(x, 6, &FONT_S, om_rhythm(proj.par[P_RHYTHM])->name, om_playing ? K_RHY : K_DIM);
+                char sn[12] = "Cancion ";
+                const char *n = om_rhythm(proj.par[P_RHYTHM])->name;
+                if (ui.view == V_LOOP) {          /* Capas: the song */
+                    itoa_u(bank.cur + 1u, sn + 8);
+                    n = sn;
+                }
+                x -= 8 + text_w(&FONT_S, n);
+                cv_text(x, 6, &FONT_S, n, om_playing ? K_RHY : K_DIM);
             }
             x -= 16;
             if (om_playing) {                     /* a beat light */
@@ -1505,7 +1522,6 @@ static void leds(void)
             b |= 1u << B_REC;
         if (lp.nundo)
             b |= 1u << B_EDIT;
-        b |= 1u << LP_LAYER_BTN[lp.layer];
         if (lp.edit)
             b |= 1u << B_SEQ | 1u << B_OCTDN | 1u << B_OCTUP;
         if ((lp.layer == L_BASS || lp.layer == L_MELODY) && proj.leds)

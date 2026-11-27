@@ -1,6 +1,7 @@
 # Capas, the chords and the melody: ENV, chords on the black keys; LFO, notes on the white keys; recorded to the steps
 wait 200
-tap ENV
+spin K1 2
+wait 80
 expect lplayer 2
 tap REC
 wait 2009
@@ -30,7 +31,8 @@ expect lp0 0
 wait 600
 expect chord_level >0
 # the melody, while it plays on
-tap LFO
+spin K1 1
+wait 80
 expect lplayer 3
 wait 3468
 key w0 down
